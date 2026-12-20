@@ -62,6 +62,61 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     static let defaultCity = cities[0]
 
+    // MARK: - 地理编码搜索（Open-Meteo，免 key）
+
+    struct SearchResult: Identifiable, Hashable {
+        var id: String { "\(name)|\(latitude)|\(longitude)" }
+        let name: String
+        let region: String          // "省 市"
+        let latitude: Double
+        let longitude: Double
+
+        var displayName: String { region.isEmpty ? name : "\(name) · \(region)" }
+
+        var city: WeatherCity {
+            WeatherCity(name: name, latitude: latitude, longitude: longitude)
+        }
+    }
+
+    /// 搜索城市 / 区县。失败抛错，调用方显示「网络出错，请重试」
+    static func search(_ query: String) async throws -> [SearchResult] {
+        var comps = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
+        comps?.queryItems = [
+            URLQueryItem(name: "name", value: query),
+            URLQueryItem(name: "count", value: "10"),
+            URLQueryItem(name: "language", value: "zh"),
+            URLQueryItem(name: "format", value: "json")
+        ]
+        guard let url = comps?.url else { return [] }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw URLError(.badServerResponse)
+        }
+        let decoded = try JSONDecoder().decode(GeocodingResponse.self, from: data)
+        return (decoded.results ?? []).map { item in
+            let parts = [item.admin1, item.admin2]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+            return SearchResult(name: item.name,
+                                region: parts.joined(separator: " "),
+                                latitude: item.latitude,
+                                longitude: item.longitude)
+        }
+    }
+
+    private struct GeocodingResponse: Decodable {
+        let results: [Item]?
+        struct Item: Decodable {
+            let name: String
+            let admin1: String?
+            let admin2: String?
+            let latitude: Double
+            let longitude: Double
+        }
+    }
+
     enum Keys {
         static let city = "shiftAlarm.weatherCity"
         static let autoLocate = "shiftAlarm.weatherAutoLocate"

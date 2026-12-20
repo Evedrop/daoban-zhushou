@@ -148,7 +148,8 @@ ShiftAlarm/
 │   ├── PlanStore.swift            持久化（Codable + UserDefaults）
 │   ├── AlarmService.swift         AlarmKit 适配层（唯一的 AlarmKit 调用点）
 │   ├── LiveActivityManager.swift  实时活动管理（复用/清理/自动结束）
-│   ├── WeatherService.swift       Open-Meteo 天气查询、自动定位、城市选择
+│   ├── WeatherService.swift       Open-Meteo 天气查询、自动定位、城市选择、地理编码搜索
+│   ├── CityPickerView.swift       城市选择页（热门城市 + 搜索）
 │   ├── DayMarks.swift             请假 / 加班 / 调休（按天标记）
 │   ├── AppFont.swift              字号四档（全局字体缩放）
 │   ├── OnboardingView.swift       首次启动三步引导
@@ -239,6 +240,7 @@ xcodegen generate
 | v1.19 | 小组件改为 AppIntent 自配置（模板 + 班组 + 起始日），无共享数据也能自己算；有快照时优先用快照 |
 | v1.20 | 应用改名「倒班助手」、换新图标（深色渐变 + 品牌橙表盘 07:30） |
 | v1.21 | 小组件新增「今天是什么班」对齐参数，设置页给出配置参考（模板/班组/起始日） |
+| v1.22 | 城市选择页支持搜索（热门 40 城 + Open-Meteo 地理编码，300ms 防抖） |
 
 ---
 

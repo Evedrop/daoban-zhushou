@@ -133,15 +133,14 @@ struct SettingsView: View {
                             weather.refresh()
                         }
                     ))
-                    Picker("城市", selection: Binding(
-                        get: { weather.city },
-                        set: { newValue in
-                            weather.city = newValue
-                            weather.refresh()
-                        }
-                    )) {
-                        ForEach(WeatherService.cities) { city in
-                            Text(city.name).tag(city)
+                    NavigationLink {
+                        CityPickerView()
+                    } label: {
+                        HStack {
+                            Text("城市")
+                            Spacer()
+                            Text(weather.city.name)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     if let name = weather.resolvedCityName {
