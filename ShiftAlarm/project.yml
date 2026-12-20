@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.13"
-    CURRENT_PROJECT_VERSION: "26"
+    MARKETING_VERSION: "1.14"
+    CURRENT_PROJECT_VERSION: "27"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -39,12 +39,13 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_STRICT_CONCURRENCY: minimal
+        CODE_SIGN_ENTITLEMENTS: ShiftAlarm.entitlements
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: 班表闹钟
-        CFBundleShortVersionString: "1.13"
-        CFBundleVersion: "26"
+        CFBundleShortVersionString: "1.14"
+        CFBundleVersion: "27"
         UILaunchScreen: {}
         UIUserInterfaceStyle: Automatic
         UIRequiresFullScreen: true
@@ -52,6 +53,8 @@ targets:
           - UIInterfaceOrientationPortrait
         # AlarmKit 必须声明用途，否则 requestAuthorization 会被系统拒绝
         NSAlarmKitUsageDescription: 班表闹钟会在班次开始前用系统闹钟提醒你，手机静音或开启专注模式时也能响铃。
+        # 自动定位用于天气查询
+        NSLocationWhenInUseUsageDescription: 倒班助手需要用你的位置查询当地天气，以便在雨雪、结冰、大风天把闹钟提前 10 分钟。
         # 灵动岛 / 锁屏实时活动
         NSSupportsLiveActivities: true
         # 写日历
@@ -74,6 +77,7 @@ targets:
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
         SWIFT_STRICT_CONCURRENCY: minimal
+        CODE_SIGN_ENTITLEMENTS: Widget/ShiftAlarmWidget.entitlements
     info:
       path: Widget/Info.plist
       properties:

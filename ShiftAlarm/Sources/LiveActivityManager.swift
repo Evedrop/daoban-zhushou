@@ -25,7 +25,8 @@ final class LiveActivityManager {
         }
 
         let start = CalendarX.cal.date(byAdding: .minute, value: def.startMinute, to: today) ?? today
-        let shiftEnd = CalendarX.cal.date(byAdding: .hour, value: def.hours, to: start) ?? start
+        let overtime = DayMarks.overtimeMinutes(CalendarX.isoKey(today))
+        let shiftEnd = CalendarX.cal.date(byAdding: .minute, value: def.hours * 60 + overtime, to: start) ?? start
 
         // 只在「班次开始前 3 小时 ~ 下班」这段有意义的时间里显示，
         // 深夜打开 App 不会再冒出「已下班」的卡片

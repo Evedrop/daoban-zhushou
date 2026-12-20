@@ -49,12 +49,12 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
                 .foregroundStyle(.secondary)
             Spacer()
             if let trailing {
                 Text(trailing)
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
             }
         }
@@ -71,7 +71,7 @@ struct ShiftTag: View {
 
     var body: some View {
         Text(def.short)
-            .font(.system(size: 11 * scale, weight: .bold))
+            .font(.app(11 * scale, weight: .bold))
             .foregroundStyle(def.isRest ? Color.secondary : .white)
             .padding(.horizontal, 6 * scale)
             .padding(.vertical, 4 * scale)
@@ -96,14 +96,14 @@ struct StatItem: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text("\(count)")
-                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .font(.app(20, weight: .bold, design: .rounded))
                 .foregroundStyle(def.isRest ? Color.secondary : Color(hex: def.colorHex))
             HStack(spacing: 3) {
                 Circle()
                     .fill(def.isRest ? Color.restGray : Color(hex: def.colorHex))
                     .frame(width: 5, height: 5)
                 Text(def.name)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.app(12, weight: .medium))
                     .foregroundStyle(.secondary)
             }
         }
@@ -153,11 +153,11 @@ struct HeroCardView: View {
                     .fill(Color.brand)
                     .frame(width: 6, height: 6)
                 Text("下一个闹钟")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.7))
                 Spacer()
                 Text(authText)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.app(12, weight: .bold))
                     .foregroundStyle(authTint)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -166,20 +166,20 @@ struct HeroCardView: View {
 
             if let alarm, let def {
                 Text(CalendarX.timeLabel(alarm.minutes))
-                    .font(.system(size: 56, weight: .bold, design: .rounded))
+                    .font(.app(56, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                     .padding(.top, 4)
                 Text("\(CalendarX.relativeDay(alarm.fireDate)) \(CalendarX.week(alarm.fireDate)) · \(def.name) \(CalendarX.timeLabel(def.startMinute)) 开始")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.white.opacity(0.7))
                     .padding(.top, 2)
             } else {
                 Text("闹钟已关闭")
-                    .font(.system(size: 30, weight: .bold))
+                    .font(.app(30, weight: .bold))
                     .foregroundStyle(.white.opacity(0.55))
                     .padding(.top, 6)
                 Text("打开总开关后会按排班自动响铃")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.white.opacity(0.6))
                     .padding(.top, 2)
             }
@@ -207,7 +207,7 @@ struct HeroCardView: View {
                 if let onTapBell {
                     Button(action: onTapBell) {
                         Image(systemName: "bell.fill")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.app(15, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .background(Circle().fill(Color.brand))
@@ -215,7 +215,7 @@ struct HeroCardView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.app(13, weight: .medium))
         }
         .padding(16)
         .background {

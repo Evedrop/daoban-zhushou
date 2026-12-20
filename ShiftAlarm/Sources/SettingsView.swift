@@ -7,6 +7,8 @@ struct SettingsView: View {
     @ObservedObject private var service = AlarmService.shared
     @ObservedObject private var calendar = CalendarSync.shared
     @ObservedObject private var watch = SigningWatch.shared
+    @ObservedObject private var weather = WeatherService.shared
+    @AppStorage(AppFont.storageKey) private var fontScaleRaw = FontScaleChoice.standard.rawValue
     @Environment(\.dismiss) private var dismiss
 
     @State private var confirmReset = false
@@ -109,6 +111,44 @@ struct SettingsView: View {
                     Text("当前使用系统默认闹钟音。自定义歌曲线已从仓库移除，需要时把 mp3 放回 VoiceSources/ 重新出包即可恢复。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("字号") {
+                    Picker("字号", selection: $fontScaleRaw) {
+                        ForEach(FontScaleChoice.allCases) { choice in
+                            Text(choice.label).tag(choice.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("全局生效，深浅色自动适配。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("天气城市") {
+                    Toggle("自动定位", isOn: Binding(
+                        get: { weather.autoLocate },
+                        set: { newValue in
+                            weather.autoLocate = newValue
+                            weather.refresh()
+                        }
+                    ))
+                    Picker("城市", selection: Binding(
+                        get: { weather.city },
+                        set: { newValue in
+                            weather.city = newValue
+                            weather.refresh()
+                        }
+                    )) {
+                        ForEach(WeatherService.cities) { city in
+                            Text(city.name).tag(city)
+                        }
+                    }
+                    if let name = weather.resolvedCityName {
+                        Text("当前天气城市：\(name)" + (weather.autoLocate ? "（定位）" : ""))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("睡眠提醒") {

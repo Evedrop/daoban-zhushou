@@ -50,14 +50,14 @@ struct QuickStartView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "wand.and.stars")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.app(17, weight: .semibold))
                 .foregroundStyle(Color.brand)
                 .frame(width: 34, height: 34)
                 .background(Circle().fill(Color.brand.opacity(0.12)))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("当前规律").font(.system(size: 13)).foregroundStyle(.secondary)
-                Text(plan.patternName).font(.system(size: 15, weight: .semibold))
+                Text("当前规律").font(.app(13)).foregroundStyle(.secondary)
+                Text(plan.patternName).font(.app(15, weight: .semibold))
             }
 
             Spacer()
@@ -75,9 +75,9 @@ struct QuickStartView: View {
                 HStack(spacing: 3) {
                     Text("换一个")
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.app(13, weight: .bold))
                 }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .controlGlass(in: Capsule())
@@ -93,10 +93,10 @@ struct QuickStartView: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
                     Text("我是哪个班")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                     Spacer()
                     Text("切换后整月按这个班算")
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                 }
                 HStack(spacing: 6) {
@@ -105,7 +105,7 @@ struct QuickStartView: View {
                             store.plan.myCrew = crew
                                     } label: {
                             Text(plan.crewName(crew))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.app(13, weight: .semibold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                                 .frame(maxWidth: .infinity)
@@ -146,7 +146,7 @@ struct QuickStartView: View {
                     Image(systemName: "chevron.left").frame(width: 44, height: 44)
                 }
                 Spacer()
-                Text(CalendarX.monthTitle(month)).font(.system(size: 15, weight: .semibold))
+                Text(CalendarX.monthTitle(month)).font(.app(15, weight: .semibold))
                 Spacer()
                 Button { month = CalendarX.addMonths(month, 1) } label: {
                     Image(systemName: "chevron.right").frame(width: 44, height: 44)
@@ -157,7 +157,7 @@ struct QuickStartView: View {
             HStack(spacing: 0) {
                 ForEach(CalendarX.weekShort, id: \.self) { symbol in
                     Text(symbol)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
@@ -182,7 +182,7 @@ struct QuickStartView: View {
             patternIndex = nil
         } label: {
             Text("\(CalendarX.cal.component(.day, from: day))")
-                .font(.system(size: 15, weight: isPicked ? .bold : .regular))
+                .font(.app(15, weight: isPicked ? .bold : .regular))
                 .foregroundStyle(isPicked ? Color.white : (inMonth ? Color.primary : Color.secondary.opacity(0.45)))
                 .frame(width: 32, height: 32)
                 .background {
@@ -238,9 +238,9 @@ struct QuickStartView: View {
                     } label: {
                         VStack(spacing: 1) {
                             Text("第 \(ordinal(index)) 个\(plan.shiftDef(kind).short)")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.app(13, weight: .semibold))
                             Text("循环第 \(index + 1) 天")
-                                .font(.system(size: 13))
+                                .font(.app(13))
                                 .opacity(0.7)
                         }
                         .frame(maxWidth: .infinity)
@@ -289,7 +289,7 @@ struct QuickStartView: View {
             ForEach(editDays, id: \.self) { day in
                 HStack(spacing: 8) {
                     Text("\(CalendarX.md(day).replacingOccurrences(of: "月", with: "/").replacingOccurrences(of: "日", with: "")) \(CalendarX.weekShort[CalendarX.weekdayIndex(day)])")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                         .foregroundStyle(dayEdits[CalendarX.isoKey(day)] != nil ? Color.brand : Color.secondary)
                         .frame(width: 72, alignment: .leading)
 
@@ -298,7 +298,7 @@ struct QuickStartView: View {
                             setKind(item, on: day)
                         } label: {
                             Text(plan.shiftDef(item).short)
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.app(13, weight: .bold))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 26)
                                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -339,11 +339,11 @@ struct QuickStartView: View {
             }
             if !dayEdits.isEmpty {
                 Button("清除逐天修改") { dayEdits = [:] }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                     .foregroundStyle(Color.brand)
             }
         }
-        .font(.system(size: 13))
+        .font(.app(13))
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)

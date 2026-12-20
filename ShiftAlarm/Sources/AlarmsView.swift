@@ -52,7 +52,7 @@ struct AlarmsTab: View {
                 Image(systemName: "cloud.rain.fill")
                     .foregroundStyle(Color.brand)
                 Text(note)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                 Spacer()
             }
             .padding(.horizontal, 14)
@@ -67,7 +67,7 @@ struct AlarmsTab: View {
             Image(systemName: "bed.double.fill")
                 .foregroundStyle(Color.brand)
             Text(SleepAdvice.suggestion(plan: plan))
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
             Spacer()
         }
         .padding(.horizontal, 14)
@@ -79,7 +79,7 @@ struct AlarmsTab: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("总开关")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.66))
                 Spacer()
                 Toggle("", isOn: Binding(
@@ -92,17 +92,17 @@ struct AlarmsTab: View {
 
             if let next = upcoming.first {
                 Text(CalendarX.timeLabel(next.minutes))
-                    .font(.system(size: 50, weight: .bold, design: .rounded))
+                    .font(.app(50, weight: .bold, design: .rounded))
                     .foregroundStyle(.white)
                 Text("\(CalendarX.relativeDay(next.fireDate)) \(CalendarX.week(next.fireDate)) · \(plan.shiftDef(next.kind).name) \(CalendarX.timeLabel(plan.shiftDef(next.kind).startMinute)) 开始")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.white.opacity(0.7))
             } else {
                 Text("--:--")
-                    .font(.system(size: 50, weight: .bold, design: .rounded))
+                    .font(.app(50, weight: .bold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.45))
                 Text(plan.masterOn ? "未来 30 天没有需要响铃的班次" : "总开关已关闭，所有闹钟暂停")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.white.opacity(0.7))
             }
 
@@ -117,12 +117,12 @@ struct AlarmsTab: View {
                     }
                 } label: {
                     Text("重新同步")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                         .foregroundStyle(Color(hex: "#FFB340"))
                 }
                 .buttonStyle(.plain)
             }
-            .font(.system(size: 13))
+            .font(.app(13))
         }
         .padding(16)
         .background {
@@ -139,16 +139,16 @@ struct AlarmsTab: View {
     private var authCard: some View {
         HStack(spacing: 11) {
             Image(systemName: service.auth == .granted ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                .font(.system(size: 19))
+                .font(.app(19))
                 .foregroundStyle(service.auth == .granted ? .green : Color.orange)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.restGray))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("系统闹钟权限")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.app(13.5, weight: .semibold))
                 Text(authDetail)
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -158,7 +158,7 @@ struct AlarmsTab: View {
             Button(service.auth == .granted ? "管理" : "去授权") {
                 Task { await service.requestAuth() }
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.app(13, weight: .semibold))
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(Capsule().fill(service.auth == .granted ? Color.restGray : Color.brand))
@@ -182,16 +182,16 @@ struct AlarmsTab: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.app(17, weight: .semibold))
                     .foregroundStyle(Color.brand)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.brand.opacity(0.12)))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("试验闹钟")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.app(14, weight: .semibold))
                     Text(testHint)
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
@@ -207,7 +207,7 @@ struct AlarmsTab: View {
                         }
                     }
                 }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
                 .padding(.horizontal, 13)
                 .padding(.vertical, 7)
                 .background(Capsule().fill(service.testAlarmID == nil ? Color.brand : Color.restGray))
@@ -218,11 +218,11 @@ struct AlarmsTab: View {
             if let fire = service.testFireDate, service.testAlarmID != nil {
                 HStack(spacing: 6) {
                     Text("锁屏也会响 · 现在把手机锁上试")
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(timerInterval: Date()...max(fire, Date().addingTimeInterval(1)), countsDown: true)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.app(13, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(Color.brand)
                 }
@@ -242,7 +242,7 @@ struct AlarmsTab: View {
         VStack(spacing: 0) {
             if upcoming.isEmpty {
                 Text(plan.masterOn ? "暂无闹钟" : "总开关已关闭")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 22)
@@ -275,19 +275,19 @@ struct AlarmRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(CalendarX.timeLabel(alarm.minutes))
-                .font(.system(size: 19, weight: .semibold, design: .rounded))
+                .font(.app(19, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .frame(width: 62, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(CalendarX.md(alarm.fireDate)) \(CalendarX.week(alarm.fireDate))")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                 HStack(spacing: 4) {
                     Circle()
                         .fill(Color(hex: def.colorHex))
                         .frame(width: 6, height: 6)
                     Text("\(def.name) \(def.timeRangeLabel)")
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

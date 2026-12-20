@@ -9,9 +9,29 @@ enum ShiftKind: String, Codable, CaseIterable, Identifiable {
     case night
     case study
     case rest
+    case custom1
+    case custom2
+    case custom3
 
     var id: String { rawValue }
     var isRest: Bool { self == .rest }
+    var isCustom: Bool { self == .custom1 || self == .custom2 || self == .custom3 }
+    var defaultName: String {
+        switch self {
+        case .custom1: return "自定义 1"
+        case .custom2: return "自定义 2"
+        case .custom3: return "自定义 3"
+        default: return rawValue
+        }
+    }
+    var defaultShort: String {
+        switch self {
+        case .custom1: return "自1"
+        case .custom2: return "自2"
+        case .custom3: return "自3"
+        default: return String(defaultName.prefix(1))
+        }
+    }
 }
 
 // MARK: - 班次定义
@@ -82,7 +102,13 @@ struct Plan: Codable, Equatable {
                 ShiftDef(kind: .study, name: "学习", short: "学", startMinute: 9 * 60,
                          hours: 8, leadMinutes: 30, colorHex: "#0E8A9E", alarmEnabled: true),
                 ShiftDef(kind: .rest, name: "休息", short: "休", startMinute: 0,
-                         hours: 0, leadMinutes: 0, colorHex: "#D1D1D6", alarmEnabled: false)
+                         hours: 0, leadMinutes: 0, colorHex: "#D1D1D6", alarmEnabled: false),
+                ShiftDef(kind: .custom1, name: "自定义 1", short: "自1", startMinute: 8 * 60,
+                         hours: 8, leadMinutes: 30, colorHex: "#30D158", alarmEnabled: true),
+                ShiftDef(kind: .custom2, name: "自定义 2", short: "自2", startMinute: 8 * 60,
+                         hours: 8, leadMinutes: 30, colorHex: "#FF453A", alarmEnabled: true),
+                ShiftDef(kind: .custom3, name: "自定义 3", short: "自3", startMinute: 8 * 60,
+                         hours: 8, leadMinutes: 30, colorHex: "#5E5CE6", alarmEnabled: true)
             ],
             masterOn: true,
             overrides: [:],
@@ -95,8 +121,14 @@ struct Plan: Codable, Equatable {
 
     func shiftDef(_ kind: ShiftKind) -> ShiftDef {
         shifts.first { $0.kind == kind }
-            ?? ShiftDef(kind: kind, name: "休息", short: "休", startMinute: 0, hours: 0,
-                        leadMinutes: 0, colorHex: "#D1D1D6", alarmEnabled: false)
+            ?? ShiftDef(kind: kind,
+                        name: kind.isRest ? "休息" : kind.defaultName,
+                        short: kind.isRest ? "休" : kind.defaultShort,
+                        startMinute: kind.isRest ? 0 : 8 * 60,
+                        hours: kind.isRest ? 0 : 8,
+                        leadMinutes: kind.isRest ? 0 : 30,
+                        colorHex: kind.isRest ? "#D1D1D6" : "#30D158",
+                        alarmEnabled: !kind.isRest)
     }
 
     func crewName(_ index: Int) -> String {
@@ -175,6 +207,7 @@ struct Plan: Codable, Equatable {
         if honorMaster { guard masterOn else { return nil } }
         let key = CalendarX.isoKey(date)
         guard alarmOff[key] != true else { return nil }
+        guard !DayMarks.isOff(key) else { return nil }
         let kind = shift(on: date)
         let def = shiftDef(kind)
         guard !def.isRest, def.alarmEnabled else { return nil }
@@ -229,7 +262,7 @@ struct Plan: Codable, Equatable {
         let off = alarmOff.keys.sorted().map { "\($0)=\(alarmOff[$0]!)" }.joined(separator: ",")
         let second = SecondAlarmConfig.all.keys.sorted()
             .map { "\($0)=\(SecondAlarmConfig.all[$0]!)" }.joined(separator: ",")
-        return "\(p)#\(anchor.timeIntervalSince1970)#\(crews)#\(myCrew)#\(s)#\(o)#\(off)#\(masterOn)#\(second)#\(SoundConfig.currentID)"
+        return "\(p)#\(anchor.timeIntervalSince1970)#\(crews)#\(myCrew)#\(s)#\(o)#\(off)#\(masterOn)#\(second)#\(SoundConfig.currentID)#\(DayMarks.signature)"
     }
 }
 
@@ -288,7 +321,17 @@ enum Presets {
         Preset(name: "白夜休休", pattern: [.morning, .night, .rest, .rest], crews: 1),
         Preset(name: "三班轮转",
                pattern: [.morning, .morning, .afternoon, .afternoon,
-                         .night, .night, .rest], crews: 1)
+                         .night, .night, .rest], crews: 1),
+        Preset(name: "护士排班（白/小夜/大夜）",
+               pattern: [.morning, .morning, .afternoon, .afternoon, .night, .night, .rest, .rest],
+               crews: 6),
+        Preset(name: "做四休二", pattern: [.morning, .morning, .morning, .morning, .rest, .rest], crews: 1),
+        Preset(name: "大小周",
+               pattern: [.morning, .morning, .morning, .morning, .morning, .rest,
+                         .morning, .morning, .morning, .morning, .morning, .morning, .rest], crews: 1),
+        Preset(name: "长白班（做五休二）", pattern: [.morning, .morning, .morning, .morning, .morning, .rest, .rest], crews: 1),
+        Preset(name: "上 24 休 48", pattern: [.morning, .rest, .rest], crews: 1),
+        Preset(name: "做六休一", pattern: [.morning, .morning, .morning, .morning, .morning, .morning, .rest], crews: 1)
     ]
 }
 

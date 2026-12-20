@@ -42,24 +42,24 @@ struct RulesTab: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "wand.and.stars")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.app(18, weight: .semibold))
                     .foregroundStyle(Color.brand)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.brand.opacity(0.12)))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("快速排班")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.app(15, weight: .semibold))
                         .foregroundStyle(Color.primary)
                     Text("点一天 → 选那天的班 → 后面自动往下排")
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
             .card()
@@ -73,10 +73,10 @@ struct RulesTab: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(plan.patternName)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.app(18, weight: .bold))
                 Spacer()
                 Text("\(plan.pattern.count) 天一轮")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
             }
 
@@ -96,12 +96,12 @@ struct RulesTab: View {
                 Spacer()
                 Text("出勤 \(plan.pattern.filter { !$0.isRest }.count) / \(plan.pattern.count) 天")
             }
-            .font(.system(size: 13))
+            .font(.app(13))
 
             if plan.crews > 1 {
                 HStack {
                     Text("\(plan.crews) 个班组 · 错开 \(plan.crewStride) 天")
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                     Spacer()
                 }
@@ -138,7 +138,7 @@ struct RulesTab: View {
             ForEach(Array(plan.pattern.indices), id: \.self) { index in
                 HStack(spacing: 10) {
                     Text("第 \(index + 1) 天")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.app(13, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 62, alignment: .leading)
 
@@ -153,7 +153,7 @@ struct RulesTab: View {
                         HStack(spacing: 5) {
                             ShiftTag(def: plan.shiftDef(plan.pattern[index]))
                             Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.app(13, weight: .bold))
                                 .foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,7 +182,7 @@ struct RulesTab: View {
                 store.normalizeCrews()
             } label: {
                 Label("添加一天", systemImage: "plus")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
                     .background(Color.restGray)
@@ -207,7 +207,7 @@ struct RulesTab: View {
                 ), displayedComponents: .date)
                 .labelsHidden()
             }
-            .font(.system(size: 14))
+            .font(.app(14))
             .padding(.vertical, 4)
         }
         .card()
@@ -221,14 +221,14 @@ struct RulesTab: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("早 / 中 / 夜 / 学习的开始时间")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.app(14, weight: .medium))
                     Text("时长、提前几分钟响铃")
-                        .font(.system(size: 13))
+                        .font(.app(13))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.app(13, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
             .card()
@@ -250,10 +250,10 @@ struct PresetCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 4) {
                     Text(preset.name)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.app(14, weight: .semibold))
                     if preset.crews > 1 {
                         Text("\(preset.crews) 班组")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.app(13, weight: .bold))
                             .foregroundStyle(selected ? Color.brand : Color.secondary)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)

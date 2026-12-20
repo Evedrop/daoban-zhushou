@@ -1,35 +1,185 @@
 import Foundation
 import Combine
+import CoreLocation
 
-/// 杭州未来 24 小时天气（Open-Meteo，免 key）。
+/// 城市：用于天气查询
+struct WeatherCity: Codable, Hashable, Identifiable {
+    var name: String
+    var latitude: Double
+    var longitude: Double
+    var id: String { name }
+}
+
+/// 未来 24 小时天气（Open-Meteo，免 key）。
 /// 有雨雪 / 结冰 / 大风时，把「次日」的闹钟提前 10 分钟。
 /// 接口失败一律当作「无预警」，绝不影响闹钟本身。
 @MainActor
-final class WeatherService: ObservableObject {
+final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let shared = WeatherService()
+
+    static let cities: [WeatherCity] = [
+        WeatherCity(name: "杭州", latitude: 30.2741, longitude: 120.1551),
+        WeatherCity(name: "北京", latitude: 39.9042, longitude: 116.4074),
+        WeatherCity(name: "上海", latitude: 31.2304, longitude: 121.4737),
+        WeatherCity(name: "广州", latitude: 23.1291, longitude: 113.2644),
+        WeatherCity(name: "深圳", latitude: 22.5431, longitude: 114.0579),
+        WeatherCity(name: "成都", latitude: 30.5728, longitude: 104.0668),
+        WeatherCity(name: "重庆", latitude: 29.5630, longitude: 106.5516),
+        WeatherCity(name: "武汉", latitude: 30.5928, longitude: 114.3055),
+        WeatherCity(name: "西安", latitude: 34.3416, longitude: 108.9398),
+        WeatherCity(name: "南京", latitude: 32.0603, longitude: 118.7969),
+        WeatherCity(name: "苏州", latitude: 31.2989, longitude: 120.5853),
+        WeatherCity(name: "天津", latitude: 39.0842, longitude: 117.2009),
+        WeatherCity(name: "长沙", latitude: 28.2282, longitude: 112.9388),
+        WeatherCity(name: "郑州", latitude: 34.7466, longitude: 113.6254),
+        WeatherCity(name: "青岛", latitude: 36.0671, longitude: 120.3826),
+        WeatherCity(name: "沈阳", latitude: 41.8057, longitude: 123.4315),
+        WeatherCity(name: "哈尔滨", latitude: 45.8038, longitude: 126.5349),
+        WeatherCity(name: "昆明", latitude: 25.0389, longitude: 102.7183),
+        WeatherCity(name: "厦门", latitude: 24.4798, longitude: 118.0894),
+        WeatherCity(name: "福州", latitude: 26.0745, longitude: 119.2965),
+        WeatherCity(name: "合肥", latitude: 31.8206, longitude: 117.2272),
+        WeatherCity(name: "济南", latitude: 36.6512, longitude: 117.1201),
+        WeatherCity(name: "宁波", latitude: 29.8683, longitude: 121.5440),
+        WeatherCity(name: "无锡", latitude: 31.4912, longitude: 120.3119),
+        WeatherCity(name: "佛山", latitude: 23.0218, longitude: 113.1219),
+        WeatherCity(name: "东莞", latitude: 23.0207, longitude: 113.7518),
+        WeatherCity(name: "石家庄", latitude: 38.0428, longitude: 114.5149),
+        WeatherCity(name: "太原", latitude: 37.8706, longitude: 112.5489),
+        WeatherCity(name: "南昌", latitude: 28.6820, longitude: 115.8579),
+        WeatherCity(name: "贵阳", latitude: 26.6470, longitude: 106.6302),
+        WeatherCity(name: "兰州", latitude: 36.0611, longitude: 103.8343),
+        WeatherCity(name: "乌鲁木齐", latitude: 43.8256, longitude: 87.6168),
+        WeatherCity(name: "呼和浩特", latitude: 40.8424, longitude: 111.7500),
+        WeatherCity(name: "海口", latitude: 20.0440, longitude: 110.1999),
+        WeatherCity(name: "三亚", latitude: 18.2528, longitude: 109.5119),
+        WeatherCity(name: "银川", latitude: 38.4872, longitude: 106.2309),
+        WeatherCity(name: "西宁", latitude: 36.6171, longitude: 101.7782),
+        WeatherCity(name: "拉萨", latitude: 29.6500, longitude: 91.1000),
+        WeatherCity(name: "长春", latitude: 43.8171, longitude: 125.3235),
+        WeatherCity(name: "大连", latitude: 38.9140, longitude: 121.6147)
+    ]
+
+    static let defaultCity = cities[0]
+
+    enum Keys {
+        static let city = "shiftAlarm.weatherCity"
+        static let autoLocate = "shiftAlarm.weatherAutoLocate"
+    }
 
     /// 次日闹钟提前多少分钟（0 或 10）
     @Published private(set) var advanceMinutes = 0
     /// 给界面显示的一句话：雨雪天，已提前 10 分钟，带伞防滑
     @Published private(set) var note: String?
     @Published private(set) var updatedAt: Date?
+    /// 实际用到的城市（自动定位时是定位结果，手动时是选的城市）
+    @Published private(set) var resolvedCityName: String?
 
-    private let latitude = 30.2741      // 杭州
-    private let longitude = 120.1551
+    /// 是否自动定位（定位失败自动回退到手动城市）
+    @Published var autoLocate: Bool {
+        didSet { UserDefaults.standard.set(autoLocate, forKey: Keys.autoLocate) }
+    }
+
+    /// 手动选择的城市（默认杭州）
+    @Published var city: WeatherCity {
+        didSet {
+            if let data = try? JSONEncoder().encode(city) {
+                UserDefaults.standard.set(data, forKey: Keys.city)
+            }
+        }
+    }
+
+    private let manager = CLLocationManager()
     private var task: Task<Void, Never>?
 
-    private init() {}
+    private override init() {
+        let auto = UserDefaults.standard.object(forKey: Keys.autoLocate) as? Bool ?? true
+        let saved: WeatherCity? = {
+            guard let data = UserDefaults.standard.data(forKey: Keys.city) else { return nil }
+            return try? JSONDecoder().decode(WeatherCity.self, from: data)
+        }()
+        self.autoLocate = auto
+        self.city = saved ?? Self.defaultCity
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+    }
 
     func refresh() {
         task?.cancel()
-        task = Task { await fetch() }
+        guard autoLocate else {
+            fetch(city: city, name: city.name)
+            return
+        }
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        default:
+            // 被拒绝 / 受限：回退手动城市
+            fetch(city: city, name: city.name)
+        }
     }
 
-    private func fetch() async {
+    // MARK: 定位回调
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+        Task { @MainActor [weak self] in
+            self?.resolve(location)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.fetch(city: self.city, name: self.city.name)   // 定位失败 → 回退手动城市
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            switch status {
+            case .authorizedWhenInUse, .authorizedAlways:
+                manager.requestLocation()
+            case .denied, .restricted:
+                self.fetch(city: self.city, name: self.city.name)
+            default:
+                break
+            }
+        }
+    }
+
+    private func resolve(_ location: CLLocation) {
+        let located = WeatherCity(name: "当前位置",
+                                  latitude: location.coordinate.latitude,
+                                  longitude: location.coordinate.longitude)
+        let geocoder = CLGeocoder()
+        geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
+            let name = placemarks?.first?.locality
+                ?? placemarks?.first?.administrativeArea
+                ?? "当前位置"
+            Task { @MainActor [weak self] in
+                self?.fetch(city: located, name: name)
+            }
+        }
+    }
+
+    // MARK: 天气请求
+
+    private func fetch(city: WeatherCity, name: String) {
+        task?.cancel()
+        task = Task { await request(city: city, name: name) }
+    }
+
+    private func request(city: WeatherCity, name: String) async {
         var comps = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         comps?.queryItems = [
-            URLQueryItem(name: "latitude", value: "\(latitude)"),
-            URLQueryItem(name: "longitude", value: "\(longitude)"),
+            URLQueryItem(name: "latitude", value: "\(city.latitude)"),
+            URLQueryItem(name: "longitude", value: "\(city.longitude)"),
             URLQueryItem(name: "hourly", value: "weather_code,temperature_2m,precipitation_probability,wind_speed_10m"),
             URLQueryItem(name: "timezone", value: "Asia/Shanghai"),
             URLQueryItem(name: "forecast_days", value: "2")
@@ -41,6 +191,7 @@ final class WeatherService: ObservableObject {
             request.timeoutInterval = 12
             let (data, _) = try await URLSession.shared.data(for: request)
             let decoded = try JSONDecoder().decode(Response.self, from: data)
+            resolvedCityName = name
             apply(decoded)
             updatedAt = Date()
         } catch {

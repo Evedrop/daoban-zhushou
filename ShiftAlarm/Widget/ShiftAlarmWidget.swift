@@ -6,6 +6,7 @@ import ActivityKit
 struct ShiftAlarmWidgetBundle: WidgetBundle {
     var body: some Widget {
         ShiftLiveActivity()
+        ShiftHomeWidget()
     }
 }
 

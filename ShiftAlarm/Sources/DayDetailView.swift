@@ -4,6 +4,7 @@ import SwiftUI
 struct DayDetailView: View {
     @EnvironmentObject private var store: PlanStore
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var marks = DayMarksStore.shared
 
     @State private var current: Date
 
@@ -42,6 +43,7 @@ struct DayDetailView: View {
 
                         detailCard
                         alarmCard
+                        marksCard
 
                         if overridden {
                             Button("恢复为循环规律") {
@@ -83,7 +85,7 @@ struct DayDetailView: View {
                     current = CalendarX.addDays(current, -1)
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.app(14, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Color.restGray))
                 }
@@ -95,14 +97,14 @@ struct DayDetailView: View {
                     .environment(\.locale, Locale(identifier: "zh_CN"))
 
                 Text(CalendarX.week(current))
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.app(15, weight: .medium))
                     .foregroundStyle(.secondary)
 
                 Button {
                     current = CalendarX.addDays(current, 1)
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.app(14, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Color.restGray))
                 }
@@ -110,7 +112,7 @@ struct DayDetailView: View {
             }
 
             Text(subtitle)
-                .font(.system(size: 13))
+                .font(.app(13))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -137,7 +139,7 @@ struct DayDetailView: View {
             Spacer()
             Text(value).fontWeight(.semibold).monospacedDigit()
         }
-        .font(.system(size: 14))
+        .font(.app(14))
         .padding(.horizontal, 14)
         .frame(height: 46)
     }
@@ -145,8 +147,8 @@ struct DayDetailView: View {
     private var alarmCard: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("该日闹钟").font(.system(size: 14, weight: .semibold))
-                Text(alarmHint).font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("该日闹钟").font(.app(14, weight: .semibold))
+                Text(alarmHint).font(.app(13)).foregroundStyle(.secondary)
             }
             Spacer()
             Toggle("", isOn: Binding(
@@ -158,6 +160,55 @@ struct DayDetailView: View {
         }
         .card()
         .opacity(def.isRest || !plan.masterOn ? 0.55 : 1)
+    }
+
+    private var marksCard: some View {
+        let iso = CalendarX.isoKey(current)
+        let isLeave = DayMarks.isLeave(iso)
+        let isComp = DayMarks.isComp(iso)
+        let overtime = DayMarks.overtimeMinutes(iso)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("当天标记")
+                .font(.app(13, weight: .semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                markButton("请假", active: isLeave) {
+                    DayMarks.toggle(.leave, iso: iso)
+                    marks.touch()
+                }
+                markButton("调休", active: isComp) {
+                    DayMarks.toggle(.comp, iso: iso)
+                    marks.touch()
+                }
+                markButton(overtime > 0 ? "加班 +\(overtime / 60)h" : "加班", active: overtime > 0) {
+                    DayMarks.toggle(.overtime, iso: iso)
+                    marks.touch()
+                }
+            }
+            Text(explanation(isLeave: isLeave, isComp: isComp, overtime: overtime))
+                .font(.app(13))
+                .foregroundStyle(.secondary)
+        }
+        .card()
+    }
+
+    private func explanation(isLeave: Bool, isComp: Bool, overtime: Int) -> String {
+        if isLeave || isComp { return "当天闹钟已跳过" }
+        if overtime > 0 { return "下班时间延长 \(overtime) 分钟（已计入实时活动）" }
+        return "请假 / 调休会跳过当天闹钟；加班会延长下班时间"
+    }
+
+    private func markButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.app(14, weight: .semibold))
+                .foregroundStyle(active ? .white : .primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(active ? Color.brand : Color.restGray)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var alarmHint: String {

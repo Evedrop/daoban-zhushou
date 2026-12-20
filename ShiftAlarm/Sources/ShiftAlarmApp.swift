@@ -26,6 +26,10 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var service = AlarmService.shared
     @ObservedObject private var weather = WeatherService.shared
+    @ObservedObject private var marks = DayMarksStore.shared
+    @AppStorage(AppFont.storageKey) private var fontScaleRaw = FontScaleChoice.standard.rawValue
+    @AppStorage("shiftAlarm.didOnboard") private var didOnboard = false
+    @State private var showOnboarding = false
 
     /// 每次启动只提醒一次权限，避免每次切前台都弹
     @State private var warnedAboutAuth = false
@@ -70,7 +74,15 @@ struct RootView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             glassTabBar
         }
+        .environment(\.appFontScale, FontScaleChoice(rawValue: fontScaleRaw)?.factor ?? 1.0)
+        .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView()
+                .environmentObject(store)
+        }
         .task {
+            if !didOnboard && UserDefaults.standard.data(forKey: "shiftAlarm.plan.v2") == nil {
+                showOnboarding = true
+            }
             WeatherService.shared.refresh()
             await ensureAlarmsReady(checkAuth: true, announce: .always)
         }
@@ -87,6 +99,9 @@ struct RootView: View {
         }
         // 天气预警结果变了（0 ↔ 10 分钟）→ 重新排一次闹钟
         .onChange(of: weather.advanceMinutes) { _, _ in
+            Task { await syncAlarms(announce: .silent) }
+        }
+        .onChange(of: marks.version) { _, _ in
             Task { await syncAlarms(announce: .silent) }
         }
         .onAppear {
@@ -116,9 +131,9 @@ struct RootView: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.icon)
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.app(20, weight: .semibold))
                         Text(item.title)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.app(11, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
@@ -150,7 +165,7 @@ struct RootView: View {
                 Image(systemName: "bell.badge.fill")
                 Text(toastText)
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.app(13, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -201,6 +216,7 @@ struct RootView: View {
         }
 
         await SleepReminder.shared.reschedule(plan: store.plan)
+        WidgetBridge.update(plan: store.plan)
 
         let horizon = result.record.horizon.map { CalendarX.md($0) } ?? "—"
         switch announce {

@@ -95,20 +95,20 @@ struct CalendarTab: View {
         VStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(CalendarX.monthTitle(month))
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.app(17, weight: .semibold))
                 Text(plan.patternName)
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button { month = CalendarX.addMonths(month, -1) } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain)
                 Button { month = CalendarX.addMonths(month, 1) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.plain)
@@ -117,7 +117,7 @@ struct CalendarTab: View {
             HStack(spacing: 0) {
                 ForEach(CalendarX.weekShort, id: \.self) { symbol in
                     Text(symbol)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.app(13, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
@@ -179,6 +179,29 @@ struct CalendarTab: View {
         }
     }
 
+
+    private var monthLeaveDays: Int {
+        let start = CalendarX.startOfMonth(month)
+        let days = CalendarX.daysInMonth(month)
+        var n = 0
+        for offset in 0..<days {
+            let iso = CalendarX.isoKey(CalendarX.addDays(start, offset))
+            if DayMarks.isLeave(iso) || DayMarks.isComp(iso) { n += 1 }
+        }
+        return n
+    }
+
+    private var monthOvertimeDays: Int {
+        let start = CalendarX.startOfMonth(month)
+        let days = CalendarX.daysInMonth(month)
+        var n = 0
+        for offset in 0..<days {
+            let iso = CalendarX.isoKey(CalendarX.addDays(start, offset))
+            if DayMarks.overtimeMinutes(iso) > 0 { n += 1 }
+        }
+        return n
+    }
+
     private var summaryCard: some View {
         VStack(spacing: 12) {
             HStack(spacing: 6) {
@@ -187,11 +210,13 @@ struct CalendarTab: View {
                 }
             }
             HStack {
-                Text("出勤 \(workDays) 天 · 休息 \(counts[.rest] ?? 0) 天")
+                Text("出勤 \(workDays) 天 · 休息 \(counts[.rest] ?? 0) 天"
+                     + (monthLeaveDays > 0 ? " · 请假 \(monthLeaveDays) 天" : "")
+                     + (monthOvertimeDays > 0 ? " · 加班 \(monthOvertimeDays) 天" : ""))
                 Spacer()
                 Text("约 \(workHours) 小时")
             }
-            .font(.system(size: 13))
+            .font(.app(13))
             .foregroundStyle(.secondary)
         }
         .card()
@@ -215,7 +240,7 @@ struct DayCellView: View {
     var body: some View {
         VStack(spacing: 4) {
             Text("\(dayNumber)")
-                .font(.system(size: 17, weight: isToday ? .bold : .medium))
+                .font(.app(17, weight: isToday ? .bold : .medium))
                 .foregroundStyle(isToday ? Color.white : (inMonth ? Color.primary : Color.secondary.opacity(0.5)))
                 .frame(width: 32, height: 32)
                 .background {

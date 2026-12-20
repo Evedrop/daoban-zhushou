@@ -118,7 +118,7 @@ struct CrewsTab: View {
         let today = CalendarX.startOfDay(Date())
         return VStack(alignment: .leading, spacing: 6) {
             Text("今天谁上班")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
                 .foregroundStyle(.secondary)
             ForEach(0..<plan.crews, id: \.self) { crew in
                 let def = plan.shiftDef(plan.shift(on: today, crew: crew))
@@ -127,17 +127,17 @@ struct CrewsTab: View {
                 } label: {
                     HStack(spacing: 10) {
                         Text(plan.crewName(crew))
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.app(14, weight: .semibold))
                             .foregroundStyle(crew == plan.myCrew ? Color.brand : Color.primary)
                         Text(def.name)
-                            .font(.system(size: 13))
+                            .font(.app(13))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(def.isRest ? "休息" : def.timeRangeLabel)
-                            .font(.system(size: 12))
+                            .font(.app(12))
                             .foregroundStyle(.secondary)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.app(12, weight: .semibold))
                             .foregroundStyle(.secondary)
                     }
                     .frame(height: 44)
@@ -157,10 +157,10 @@ struct CrewsTab: View {
         }
         return VStack(alignment: .leading, spacing: 10) {
             Text("换班找人")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
                 .foregroundStyle(.secondary)
             DatePicker("日期", selection: $swapDate, displayedComponents: .date)
-                .font(.system(size: 14))
+                .font(.app(14))
             Picker("想换的班", selection: $swapShift) {
                 ForEach(ShiftKind.allCases) { k in
                     Text(plan.shiftDef(k).name).tag(k)
@@ -169,16 +169,16 @@ struct CrewsTab: View {
             .pickerStyle(.segmented)
             if candidates.isEmpty {
                 Text("这天没有休息或同班次的班组")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(candidates, id: \.self) { crew in
                     let k = plan.shift(on: swapDate, crew: crew)
                     HStack {
                         Text(plan.crewName(crew))
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.app(14, weight: .semibold))
                         Text(k == .rest ? "休息，可代班" : "同班次，可对调")
-                            .font(.system(size: 13))
+                            .font(.app(13))
                             .foregroundStyle(.secondary)
                         Spacer()
                     }
@@ -199,7 +199,7 @@ struct CrewsTab: View {
                         monthMode = isMonth
                     } label: {
                         Text(isMonth ? "整月" : "本周")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.app(13, weight: .semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -210,7 +210,7 @@ struct CrewsTab: View {
                 }
             }
             Toggle("隐藏我的班组", isOn: $hideMine)
-                .font(.system(size: 13))
+                .font(.app(13))
         }
         .card(padding: 16)
     }
@@ -223,17 +223,17 @@ struct CrewsTab: View {
                 VStack(spacing: 6) {
                     HStack {
                         Text("\(block.start)–\(block.end) 日")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.app(13, weight: .semibold))
                         Spacer()
                         Text("\(block.end - block.start + 1) 天")
-                            .font(.system(size: 13))
+                            .font(.app(13))
                             .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 3) {
                         Color.clear.frame(width: 40, height: 24)
                         ForEach(block.days, id: \.self) { day in
                             Text("\(CalendarX.cal.component(.day, from: day))")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.app(13, weight: .semibold))
                                 .foregroundStyle(CalendarX.startOfDay(day) == today ? Color.brand : Color.secondary)
                                 .frame(maxWidth: .infinity)
                         }
@@ -241,14 +241,14 @@ struct CrewsTab: View {
                     ForEach((0..<plan.crews).filter { !(hideMine && $0 == plan.myCrew) }, id: \.self) { crew in
                         HStack(spacing: 3) {
                             Text(plan.crewName(crew))
-                                .font(.system(size: 13, weight: crew == plan.myCrew ? .bold : .semibold))
+                                .font(.app(13, weight: crew == plan.myCrew ? .bold : .semibold))
                                 .lineLimit(1)
                                 .foregroundStyle(crew == plan.myCrew ? Color.brand : Color.primary)
                                 .frame(width: 40, alignment: .leading)
                             ForEach(block.days, id: \.self) { day in
                                 let def = plan.shiftDef(plan.shift(on: day, crew: crew))
                                 Text(def.short)
-                                    .font(.system(size: 13, weight: .bold))
+                                    .font(.app(13, weight: .bold))
                                     .foregroundStyle(def.isRest ? Color.secondary : Color.white)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 26)
@@ -270,14 +270,14 @@ struct CrewsTab: View {
             Text(monthMode
                  ? CalendarX.monthTitle(monthCursor)
                  : "\(CalendarX.md(weekStart)) – \(CalendarX.md(CalendarX.addDays(weekStart, 6)))")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.app(14, weight: .semibold))
             Spacer()
             Button { shiftPage(by: -1) } label: {
                 Image(systemName: "chevron.left").frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             Button(nowLabel) { resetToNow() }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.app(13, weight: .semibold))
                 .foregroundStyle((monthMode ? isCurrentMonth : isCurrentWeek) ? Color.secondary : Color.primary)
                 .padding(.horizontal, 10)
                 .frame(height: 44)
@@ -300,10 +300,10 @@ struct CrewsTab: View {
                 ForEach(days, id: \.self) { day in
                     VStack(spacing: 1) {
                         Text(CalendarX.weekShort[CalendarX.weekdayIndex(day)])
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.app(13, weight: .semibold))
                             .foregroundStyle(.secondary)
                         Text("\(CalendarX.cal.component(.day, from: day))")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.app(13, weight: .semibold))
                             .foregroundStyle(CalendarX.startOfDay(day) == today ? Color.brand : Color.primary)
                     }
                     .frame(maxWidth: .infinity)
@@ -316,7 +316,7 @@ struct CrewsTab: View {
                         store.plan.myCrew = crew
                     } label: {
                         Text(plan.crewName(crew))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.app(13, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(crew == plan.myCrew ? Color.brand : Color.secondary)
@@ -343,13 +343,13 @@ struct CrewsTab: View {
                             .fill(kind.isRest ? Color.restGray : Color(hex: plan.shiftDef(kind).colorHex))
                             .frame(width: 6, height: 6)
                         Text(plan.shiftDef(kind).name)
-                            .font(.system(size: 13))
+                            .font(.app(13))
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 Text("点班组名切换视角")
-                    .font(.system(size: 13))
+                    .font(.app(13))
                     .foregroundStyle(.secondary)
             }
             .padding(.top, 6)
@@ -387,7 +387,7 @@ struct CrewsTab: View {
                 Spacer()
                 Text("每天 3 个班顶岗")
             }
-            .font(.system(size: 13))
+            .font(.app(13))
             .foregroundStyle(.secondary)
         }
         .card()
@@ -398,7 +398,7 @@ struct CrewsTab: View {
     private var emptyCard: some View {
         VStack(spacing: 10) {
             Image(systemName: "person.3.sequence.fill")
-                .font(.system(size: 34))
+                .font(.app(34))
                 .foregroundStyle(Color.brand)
             Text("没有多班组轮转")
                 .font(.headline)
@@ -424,7 +424,7 @@ struct CrewCell: View {
 
     var body: some View {
         Text(def.short)
-            .font(.system(size: 13, weight: .bold))
+            .font(.app(13, weight: .bold))
             .foregroundStyle(def.isRest ? Color.secondary : Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -529,14 +529,14 @@ struct CrewDetailSheet: View {
                         let def = store.plan.shiftDef(store.plan.shift(on: day, crew: crew))
                         HStack(spacing: 10) {
                             Text("\(CalendarX.md(day)) \(CalendarX.week(day))")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.app(14, weight: .semibold))
                             Spacer()
                             Text(def.name)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.app(14, weight: .semibold))
                                 .foregroundStyle(def.isRest ? Color.secondary : Color(hex: def.colorHex))
                             if !def.isRest {
                                 Text(def.timeRangeLabel)
-                                    .font(.system(size: 12))
+                                    .font(.app(12))
                                     .foregroundStyle(.secondary)
                             }
                         }
