@@ -59,16 +59,19 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 - 重复打开 App 会**复用已有卡片**，不会堆叠多条；下班自动结束
 - 设置里可以强制「关闭锁屏 / 灵动岛卡片」
 
-### 4. 天气联动（杭州）
+### 4. 天气联动（自动定位 / 手动城市，默认杭州）
 
 - 每次同步闹钟时查询 Open-Meteo（免费，无需 key）未来 24 小时天气
+- **自动定位**（CoreLocation + 反向地理编码）；设置里也可以关掉定位，**手动选城市**（内置 40 城，默认杭州）
+- 定位被拒绝 / 失败时自动回退到手动城市
 - 有**雨雪 / 结冰 / 大风**预警时，**次日闹钟自动提前 10 分钟**，并在锁屏卡片、灵动岛和闹钟页显示提示
 - 天气接口失败不影响闹钟：照常按原时间排
 
 ### 5. 睡眠建议
 
-- 按明天班次的闹钟时刻倒推「今晚建议几点前睡」（睡满 7 小时），显示在闹钟页
-- 夜班当天提示「13:00–15:00 补个觉」
+- 以「**下一个上班闹钟**」（`upcomingAlarms`，和闹钟页同源）倒推入睡时间：闹钟时刻 − 7 小时，显示在闹钟页
+- 例：明天中班 16:00（闹钟 15:30）→ 今晚 08:30 前睡；明天早班 8:00（闹钟 07:30）→ 今晚 00:30 前睡
+- 夜班当天提示「13:00–15:00 补个觉」；未来几天没班时提示好好放松
 - 可选的**睡前本地通知**（比建议入睡时间提前 20 分钟），设置里可关
 
 ### 6. 班组对照
@@ -77,18 +80,56 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 - **换班找人**：选日期 + 班次，筛出那天「休息可代班」和「同班次可对调」的班组
 - **本周 / 整月**：整月按 10 天一块分三段显示，不用横向滑动
 
-### 7. 日历写入
+### 7. 请假 / 加班 / 调休
+
+- 单日详情里按天标记：**请假**、**调休**、**加班**（加班按 +1h 累加，最长 4h）
+- 请假 / 调休当天**自动跳过闹钟**；加班**延长下班时间**（实时活动结束时间跟着变）
+- 月历摘要分开显示「请假 N 天 · 加班 N 天」
+- 标记独立存在 `dayMarks`（不塞进 Plan），旧数据升级不会解码失败
+
+### 8. 排班模板与自定义班次
+
+- 预设模板：五班三倒、做二休二、做一休一、做五休二、四班三倒、白夜休休、三班轮转、
+  **护士排班（白/小夜/大夜）**、**做四休二**、**大小周**、**长白班**、**上24休48**、**做六休一**
+- 护士模板**自带班次定义**（白班 / 小夜 / 大夜 / 休息），套用即生效，不会拿早中夜硬套
+- 模板套用时会把自带的班次名称、简称、颜色、起止时间、提前量一起替换
+- 支持**自定义班次**（3 个槽位：自定义 1/2/3），可改名 / 改色 / 改起止时间 / 改提前量
+- 底部图例只显示当前循环实际用到的班次
+
+### 9. 桌面小组件（小 / 中 / 锁屏）
+
+- 小号、中号桌面组件 + 锁屏 inline / rectangular 组件
+- 显示「今天班次」和「下一个闹钟」，改班后自动刷新
+- 数据通过 **App Group**（`group.com.example.ShiftAlarm`）共享：
+  - App 每次同步排班后调用 `WidgetBridge.update` 写入快照
+  - Widget 读取同一 suite，30 分钟刷新时间线；App 改班时主动 `reloadAllTimelines()`
+- CI 打包时会用 `codesign -f -s - --entitlements` 把 App Group 权限写进二进制
+- 设置页有「桌面小组件」诊断区：显示 App Group 可用性、上次写入时间、手动重写按钮
+- ⚠️ 免费 Apple ID 签名可能不支持 App Groups；若设置里显示「不可用」，属于签名限制
+
+### 10. 字号四档
+
+- 设置里可选 **小 / 标准 / 大 / 特大**（0.9 / 1.0 / 1.12 / 1.25）
+- 全局生效：所有 `.font(.system(size:))` 统一改走 `.font(.app(...))`，随档位缩放
+- 深浅色自动适配
+
+### 11. 新手引导
+
+- 首次启动三步：**选模板 → 选班组 → 确认生成**，可随时跳过
+- 已有排班数据的老用户不会弹
+
+### 12. 日历写入
 
 - 把未来 30 天班次写入**你选的日历**（不新建日历），每条带提前提醒
 - 再次写入只清理自己生成的事件，不动你手工建的事件
 
-### 8. 签名与续签
+### 13. 签名与续签
 
 - 读取安装包内描述文件，算出**真实到期时刻**（精确到分钟）
 - 到期前 36 小时 / 6 小时各发一条**本地通知**提醒续签
 - 设置里显示剩余天数（≤2 天变橙、过期变红）
 
-### 9. 界面
+### 14. 界面
 
 - 深色 Hero 渐变卡 + 品牌橙 `#FF8A00` + 系统分组背景
 - 跟随系统深浅色；正文最小 13pt；触控区域 ≥44pt
@@ -107,7 +148,11 @@ ShiftAlarm/
 │   ├── PlanStore.swift            持久化（Codable + UserDefaults）
 │   ├── AlarmService.swift         AlarmKit 适配层（唯一的 AlarmKit 调用点）
 │   ├── LiveActivityManager.swift  实时活动管理（复用/清理/自动结束）
-│   ├── WeatherService.swift       Open-Meteo 天气查询与预警判定
+│   ├── WeatherService.swift       Open-Meteo 天气查询、自动定位、城市选择
+│   ├── DayMarks.swift             请假 / 加班 / 调休（按天标记）
+│   ├── AppFont.swift              字号四档（全局字体缩放）
+│   ├── OnboardingView.swift       首次启动三步引导
+│   ├── WidgetBridge.swift         小组件快照写入（App Group）
 │   ├── SleepAdvice.swift          睡眠建议 + 睡前通知
 │   ├── CalendarSync.swift         日历写入（EventKit，写入已有日历）
 │   ├── SigningInfo.swift          读 embedded.mobileprovision + 掉签提醒
@@ -125,7 +170,10 @@ ShiftAlarm/
 │   ├── SyncLog.swift              补排记录
 │   └── Theme.swift                颜色、卡片、字号等设计系统
 ├── Shared/ShiftActivityAttributes.swift   主 App 与 Widget 共享的活动属性
-├── Widget/ShiftAlarmWidget.swift          锁屏卡片 + 灵动岛
+├── Widget/ShiftAlarmWidget.swift          锁屏卡片 + 灵动岛（Live Activity）
+├── Widget/HomeWidget.swift                桌面小组件（小/中）+ 锁屏组件
+├── ShiftAlarm.entitlements                App Group（com.apple.security.application-groups）
+├── Widget/ShiftAlarmWidget.entitlements   Widget 的 App Group
 └── Sounds/                        （空；自定义音色已移除）
 ```
 
@@ -165,6 +213,8 @@ xcodegen generate
 
 ## 五、版本历史
 
+> 约定：**每次发版都必须同步更新本文件**（功能列表 + 版本历史）。
+
 | 版本 | 主要内容 |
 | --- | --- |
 | v0.1 | 原型 + iOS 工程骨架（SwiftUI + AlarmKit），五班三倒 |
@@ -183,6 +233,9 @@ xcodegen generate
 | v1.11 | 修复日期详情「完成」被玻璃层拦截 |
 | v1.12 | 天气联动、睡眠建议、班组对照增强 |
 | v1.13 | 移除仓库内歌曲（改回系统默认音）、README 完善 |
+| v1.14 | 城市天气（定位+手动）、6 个新模板、自定义班次 3 槽位、请假/加班/调休、桌面小组件、字号四档、新手引导 |
+| v1.15 | 修 5 个真机问题：底部安全边距、睡眠建议改为按「下一个上班闹钟」推算、班次名随模板刷新、标签栏拦截点击、护士模板自带班次定义 |
+| v1.16 | App Group 打通：CI 打包写入 entitlements、设置里加小组件诊断、WidgetBridge 兜底 |
 
 ---
 
