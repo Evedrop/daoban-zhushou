@@ -86,7 +86,7 @@ struct CrewsTab: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
-                .padding(.bottom, 28)
+                .padding(.bottom, 100)
             }
             .background(Color.pageBackground)
             .navigationTitle("班组")
@@ -162,7 +162,7 @@ struct CrewsTab: View {
             DatePicker("日期", selection: $swapDate, displayedComponents: .date)
                 .font(.app(14))
             Picker("想换的班", selection: $swapShift) {
-                ForEach(ShiftKind.allCases) { k in
+                ForEach(plan.kindsInPattern) { k in
                     Text(plan.shiftDef(k).name).tag(k)
                 }
             }
@@ -337,7 +337,7 @@ struct CrewsTab: View {
             }
 
             HStack(spacing: 8) {
-                ForEach(ShiftKind.allCases) { kind in
+                ForEach(plan.kindsInPattern) { kind in
                     HStack(spacing: 3) {
                         Circle()
                             .fill(kind.isRest ? Color.restGray : Color(hex: plan.shiftDef(kind).colorHex))
@@ -378,7 +378,7 @@ struct CrewsTab: View {
                 Text(plan.crewName(plan.myCrew)).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 6) {
-                ForEach(ShiftKind.allCases) { kind in
+                ForEach(plan.kindsInPattern) { kind in
                     StatItem(def: plan.shiftDef(kind), count: counts[kind] ?? 0)
                 }
             }

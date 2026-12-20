@@ -33,7 +33,7 @@ struct AlarmsTab: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
-                .padding(.bottom, 28)
+                .padding(.bottom, 100)
             }
             .background(Color.pageBackground)
             .navigationTitle("闹钟")

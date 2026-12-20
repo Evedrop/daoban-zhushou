@@ -54,7 +54,7 @@ struct CalendarTab: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
-                .padding(.bottom, 28)
+                .padding(.bottom, 100)
             }
             .background(Color.pageBackground)
             .navigationTitle("班表")
@@ -205,7 +205,7 @@ struct CalendarTab: View {
     private var summaryCard: some View {
         VStack(spacing: 12) {
             HStack(spacing: 6) {
-                ForEach(ShiftKind.allCases) { kind in
+                ForEach(plan.kindsInPattern) { kind in
                     StatItem(def: plan.shiftDef(kind), count: counts[kind] ?? 0)
                 }
             }

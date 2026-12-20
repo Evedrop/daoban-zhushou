@@ -142,6 +142,14 @@ struct Plan: Codable, Equatable {
         return pattern.count / crews
     }
 
+    /// 当前循环里实际用到的班次（按出现顺序），用于底部图例
+    var kindsInPattern: [ShiftKind] {
+        var seen: [ShiftKind] = []
+        for kind in pattern where !seen.contains(kind) { seen.append(kind) }
+        if !seen.contains(.rest) { seen.append(.rest) }
+        return seen
+    }
+
     var patternName: String {
         if let hit = Presets.all.first(where: { $0.pattern == pattern && $0.crews == crews }) {
             return hit.name
@@ -301,6 +309,8 @@ struct Preset: Identifiable, Hashable {
     var name: String
     var pattern: [ShiftKind]
     var crews: Int
+    /// 模板自带的班次定义（名称/颜色/起止时间/提前量）；空表示沿用当前
+    var shifts: [ShiftDef] = []
     var id: String { name }
     var workDays: Int { pattern.filter { !$0.isRest }.count }
 }
@@ -324,14 +334,44 @@ enum Presets {
                          .night, .night, .rest], crews: 1),
         Preset(name: "护士排班（白/小夜/大夜）",
                pattern: [.morning, .morning, .afternoon, .afternoon, .night, .night, .rest, .rest],
-               crews: 6),
-        Preset(name: "做四休二", pattern: [.morning, .morning, .morning, .morning, .rest, .rest], crews: 1),
+               crews: 6,
+               shifts: [
+                   ShiftDef(kind: .morning, name: "白班", short: "白", startMinute: 8 * 60,
+                            hours: 8, leadMinutes: 30, colorHex: "#FF9F0A", alarmEnabled: true),
+                   ShiftDef(kind: .afternoon, name: "小夜", short: "小", startMinute: 16 * 60,
+                            hours: 8, leadMinutes: 30, colorHex: "#0A84FF", alarmEnabled: true),
+                   ShiftDef(kind: .night, name: "大夜", short: "大", startMinute: 0,
+                            hours: 8, leadMinutes: 45, colorHex: "#BF5AF2", alarmEnabled: true),
+                   ShiftDef(kind: .rest, name: "休息", short: "休", startMinute: 0,
+                            hours: 0, leadMinutes: 0, colorHex: "#D1D1D6", alarmEnabled: false)
+               ]),
+        Preset(name: "做四休二", pattern: [.morning, .morning, .morning, .morning, .rest, .rest], crews: 1,
+               shifts: [
+                   ShiftDef(kind: .morning, name: "白班", short: "白", startMinute: 8 * 60,
+                            hours: 8, leadMinutes: 30, colorHex: "#FF9F0A", alarmEnabled: true)
+               ]),
         Preset(name: "大小周",
                pattern: [.morning, .morning, .morning, .morning, .morning, .rest,
-                         .morning, .morning, .morning, .morning, .morning, .morning, .rest], crews: 1),
-        Preset(name: "长白班（做五休二）", pattern: [.morning, .morning, .morning, .morning, .morning, .rest, .rest], crews: 1),
-        Preset(name: "上 24 休 48", pattern: [.morning, .rest, .rest], crews: 1),
-        Preset(name: "做六休一", pattern: [.morning, .morning, .morning, .morning, .morning, .morning, .rest], crews: 1)
+                         .morning, .morning, .morning, .morning, .morning, .morning, .rest], crews: 1,
+               shifts: [
+                   ShiftDef(kind: .morning, name: "白班", short: "白", startMinute: 8 * 60,
+                            hours: 8, leadMinutes: 30, colorHex: "#FF9F0A", alarmEnabled: true)
+               ]),
+        Preset(name: "长白班（做五休二）", pattern: [.morning, .morning, .morning, .morning, .morning, .rest, .rest], crews: 1,
+               shifts: [
+                   ShiftDef(kind: .morning, name: "白班", short: "白", startMinute: 8 * 60,
+                            hours: 8, leadMinutes: 30, colorHex: "#FF9F0A", alarmEnabled: true)
+               ]),
+        Preset(name: "上 24 休 48", pattern: [.morning, .rest, .rest], crews: 1,
+               shifts: [
+                   ShiftDef(kind: .morning, name: "值班", short: "值", startMinute: 8 * 60,
+                            hours: 24, leadMinutes: 30, colorHex: "#FF453A", alarmEnabled: true)
+               ]),
+        Preset(name: "做六休一", pattern: [.morning, .morning, .morning, .morning, .morning, .morning, .rest], crews: 1,
+               shifts: [
+                   ShiftDef(kind: .morning, name: "白班", short: "白", startMinute: 8 * 60,
+                            hours: 8, leadMinutes: 30, colorHex: "#FF9F0A", alarmEnabled: true)
+               ])
     ]
 }
 

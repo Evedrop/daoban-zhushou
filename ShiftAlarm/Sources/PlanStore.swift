@@ -36,6 +36,14 @@ final class PlanStore: ObservableObject {
         if plan.myCrew >= preset.crews { plan.myCrew = 0 }
         plan.overrides = [:]
         plan.alarmOff = [:]
+        // 模板自带班次定义（名称/颜色/起止时间/提前量）时一并套用
+        for def in preset.shifts {
+            if let index = plan.shifts.firstIndex(where: { $0.kind == def.kind }) {
+                plan.shifts[index] = def
+            } else {
+                plan.shifts.append(def)
+            }
+        }
     }
 
     func setOverride(_ date: Date, kind: ShiftKind) {

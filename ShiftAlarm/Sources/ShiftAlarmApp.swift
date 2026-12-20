@@ -152,6 +152,8 @@ struct RootView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .controlGlass(in: Capsule())
+        .contentShape(Capsule())
+        .onTapGesture { }
         .padding(.horizontal, 16)
         .padding(.bottom, 6)
     }

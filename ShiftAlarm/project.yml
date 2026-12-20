@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.14"
-    CURRENT_PROJECT_VERSION: "27"
+    MARKETING_VERSION: "1.15"
+    CURRENT_PROJECT_VERSION: "28"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -44,8 +44,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: 班表闹钟
-        CFBundleShortVersionString: "1.14"
-        CFBundleVersion: "27"
+        CFBundleShortVersionString: "1.15"
+        CFBundleVersion: "28"
         UILaunchScreen: {}
         UIUserInterfaceStyle: Automatic
         UIRequiresFullScreen: true
