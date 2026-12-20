@@ -78,8 +78,39 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         }
     }
 
+    private static var lastNominatimCall = Date.distantPast
+
     /// 搜索城市 / 区县。失败抛错，调用方显示「网络出错，请重试」
+    /// Open-Meteo 的中文地名库不全（「余杭」「萧山」搜不到、中文「绍兴」只匹配到小村庄），
+    /// 所以中文查询会再补一次 OSM Nominatim（免费、无需 key，限 1 次/秒）。
     static func search(_ query: String) async throws -> [SearchResult] {
+        var merged: [SearchResult] = []
+        var failure: Error?
+
+        do {
+            merged = try await searchOpenMeteo(query)
+        } catch {
+            failure = error
+        }
+
+        if query.range(of: "\\p{Han}", options: .regularExpression) != nil {
+            if let extra = try? await searchNominatim(query) {
+                for item in extra where !merged.contains(where: { same($0, item) }) {
+                    merged.insert(item, at: 0)
+                }
+                failure = nil
+            }
+        }
+
+        if merged.isEmpty, let failure { throw failure }
+        return Array(merged.prefix(20))
+    }
+
+    private static func same(_ a: SearchResult, _ b: SearchResult) -> Bool {
+        a.name == b.name && abs(a.latitude - b.latitude) < 0.02 && abs(a.longitude - b.longitude) < 0.02
+    }
+
+    private static func searchOpenMeteo(_ query: String) async throws -> [SearchResult] {
         var comps = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
         comps?.queryItems = [
             URLQueryItem(name: "name", value: query),
@@ -103,6 +134,53 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                                 region: parts.joined(separator: " "),
                                 latitude: item.latitude,
                                 longitude: item.longitude)
+        }
+    }
+
+    private static func searchNominatim(_ query: String) async throws -> [SearchResult] {
+        // 遵守 Nominatim 使用政策：最多 1 次/秒
+        let wait = Date().timeIntervalSince(lastNominatimCall)
+        if wait < 1.0 {
+            try? await Task.sleep(nanoseconds: UInt64((1.0 - wait) * 1_000_000_000))
+        }
+        lastNominatimCall = Date()
+
+        var comps = URLComponents(string: "https://nominatim.openstreetmap.org/search")
+        comps?.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "format", value: "jsonv2"),
+            URLQueryItem(name: "accept-language", value: "zh"),
+            URLQueryItem(name: "limit", value: "8"),
+            URLQueryItem(name: "countrycodes", value: "cn")
+        ]
+        guard let url = comps?.url else { return [] }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue("ShiftAlarm/1.0 (personal iOS app)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+            throw URLError(.badServerResponse)
+        }
+        let items = try JSONDecoder().decode([NominatimItem].self, from: data)
+        return items.compactMap { item in
+            guard let lat = Double(item.lat), let lon = Double(item.lon) else { return nil }
+            let parts = item.displayName
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let first = parts.first else { return nil }
+            let region = parts.dropFirst().prefix(2).joined(separator: " ")
+            return SearchResult(name: first, region: region, latitude: lat, longitude: lon)
+        }
+    }
+
+    private struct NominatimItem: Decodable {
+        let displayName: String
+        let lat: String
+        let lon: String
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case lat
+            case lon
         }
     }
 
