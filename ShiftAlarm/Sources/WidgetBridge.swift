@@ -5,6 +5,16 @@ import WidgetKit
 enum WidgetBridge {
     static let suiteName = "group.com.example.ShiftAlarm"
     static let snapshotKey = "widget.snapshot"
+    static let lastWriteKey = "shiftAlarm.widgetLastWrite"
+
+    /// App Group 容器是否可用（免费签名可能被剥离 entitlement）
+    static var groupAvailable: Bool {
+        UserDefaults(suiteName: suiteName) != nil
+    }
+
+    static var lastWrite: Date? {
+        UserDefaults.standard.object(forKey: lastWriteKey) as? Date
+    }
 
     struct Snapshot: Codable {
         var todayShift: String
@@ -30,9 +40,15 @@ enum WidgetBridge {
             updatedAt: now
         )
 
-        guard let defaults = UserDefaults(suiteName: suiteName),
-              let data = try? JSONEncoder().encode(snapshot) else { return }
-        defaults.set(data, forKey: snapshotKey)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        if let defaults = UserDefaults(suiteName: suiteName) {
+            defaults.set(data, forKey: snapshotKey)
+            defaults.synchronize()
+        } else {
+            // App Group 不可用：退回到 App 自己的标准域（小组件读不到，仅供诊断）
+            UserDefaults.standard.set(data, forKey: snapshotKey + ".fallback")
+        }
+        UserDefaults.standard.set(Date(), forKey: lastWriteKey)
         WidgetCenter.shared.reloadAllTimelines()
     }
 }

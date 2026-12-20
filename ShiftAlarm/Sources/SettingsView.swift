@@ -164,6 +164,26 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("桌面小组件") {
+                    Text(WidgetBridge.groupAvailable
+                         ? "App Group：可用"
+                         : "App Group：不可用（免费签名可能剥掉了 entitlement）")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let date = WidgetBridge.lastWrite {
+                        Text("上次写入：" + date.formatted(date: .omitted, time: .shortened))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("还没有写入过小组件数据")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("重新写入小组件数据") {
+                        WidgetBridge.update(plan: store.plan)
+                    }
+                }
+
                 Section("锁屏卡片") {
                     Button("关闭锁屏 / 灵动岛卡片") {
                         Task { await LiveActivityManager.shared.endActivity() }

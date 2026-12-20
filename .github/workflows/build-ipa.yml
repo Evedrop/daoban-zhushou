@@ -130,6 +130,13 @@ jobs:
           rm -rf Payload
           mkdir Payload
           cp -R "$APP_PATH" Payload/
+          # 把 App Group 权限写进二进制（ad-hoc 签名；真机侧载签名时可能被工具沿用）
+          EXT="Payload/ShiftAlarm.app/PlugIns/ShiftAlarmWidget.appex"
+          if [ -d "$EXT" ]; then
+            codesign -f -s - --entitlements Widget/ShiftAlarmWidget.entitlements "$EXT" || true
+          fi
+          codesign -f -s - --entitlements ShiftAlarm.entitlements "Payload/ShiftAlarm.app" || true
+          codesign -d --entitlements - "Payload/ShiftAlarm.app" 2>/dev/null | head -30 || true
           zip -qry ShiftAlarm-unsigned.ipa Payload
           ls -lh ShiftAlarm-unsigned.ipa
 
