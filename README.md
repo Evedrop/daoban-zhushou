@@ -1,0 +1,213 @@
+# 倒班助手（班表闹钟）· iOS 26 排班 + 系统级闹钟
+
+按周期规律自动排班，在每个班次开始前用 **iOS 26 系统闹钟（AlarmKit）** 响铃的排班 App。
+适用范围：五班三倒、四班三倒、做二休二等固定周期的轮班；支持班组轮转、单日改班、换班找人。
+
+| 目录 | 内容 |
+| --- | --- |
+| `ShiftAlarm/` | 原生 iOS 工程（SwiftUI + AlarmKit + ActivityKit + EventKit），**iOS 26.0+** |
+| `prototype/` | 可点击的网页交互原型（单 HTML 文件，任何浏览器直接打开） |
+| `AndroidApp/` | 安卓工程（Kotlin + Compose，三星手机验证过） |
+| `.github/workflows/build-ipa.yml` | GitHub Actions 构建 → 生成未签名 IPA → 自动发布到 Releases |
+
+---
+
+## 一、下载安装
+
+最新版 IPA（免登录直链，每次出包自动更新）：
+
+```
+https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-unsigned.ipa
+```
+
+### 用 SideStore 安装（推荐，手机端续签）
+
+1. iPhone 安装 **LocalDevVPN**（App Store 免费）并连接
+2. 打开 SideStore → **+** → 从文件导入 → 选 IPA
+3. 弹「App Contains Extensions」→ 选 **Keep App Extensions (Use Main Profile)**（保留 Widget 扩展，灵动岛/锁屏卡片才能用）
+
+### 用 Sideloadly 安装（电脑端，7 天需重签）
+
+1. USB 连接 iPhone（信任此电脑）
+2. 打开 Sideloadly → 载入 IPA → 输入 Apple ID 密码 → 输入 6 位验证码 → Start
+
+> 免费 Apple ID 签名的 App 有效期 **7 天**，到期后打不开。SideStore 会在手机端自动续签（需保持 LocalDevVPN 连接 + 每天定时打开 SideStore 一次）。
+
+---
+
+## 二、主要功能
+
+### 1. 排班
+
+- **周期规律**：预设五班三倒（10 天一轮）、四班三倒、做二休二、做一休一、做五休二、白夜休休、三班轮转；也支持自定义循环
+- **班组轮转**：最多 8 个班组，错位排班；班组名可改
+- **快速排班**：选班组 → 点某天 → 选那天的班 → 同一天有多个同班次时选「第几个」→ 逐天微调 → 应用到整张表
+- **单日调整**：月历点某天 → 改当天班次 / 开关当天闹钟 / 恢复为循环规律
+- **月历**：点日期改班、跨月翻页、月度统计（各班次天数、出勤/休息、工时）
+
+### 2. 系统闹钟（AlarmKit）
+
+- 未来 **30 天** 的闹钟一次排进系统（每个班次提前 N 分钟响）
+- 静音 / 专注模式下也会响（AlarmKit 系统级闹钟）
+- 改班、改时间、改音色后自动重排
+- **试验闹钟**：20 秒后响一次，用来确认权限和声音是否正常
+
+### 3. 实时活动（锁屏卡片 + 灵动岛）
+
+- 班次开始前 3 小时 ~ 下班期间显示：当前班次、开始/结束时间、实时倒计时
+- 卡片由系统自己跳秒（`Text(timerInterval:)`），不依赖 App 刷新
+- 重复打开 App 会**复用已有卡片**，不会堆叠多条；下班自动结束
+- 设置里可以强制「关闭锁屏 / 灵动岛卡片」
+
+### 4. 天气联动（杭州）
+
+- 每次同步闹钟时查询 Open-Meteo（免费，无需 key）未来 24 小时天气
+- 有**雨雪 / 结冰 / 大风**预警时，**次日闹钟自动提前 10 分钟**，并在锁屏卡片、灵动岛和闹钟页显示提示
+- 天气接口失败不影响闹钟：照常按原时间排
+
+### 5. 睡眠建议
+
+- 按明天班次的闹钟时刻倒推「今晚建议几点前睡」（睡满 7 小时），显示在闹钟页
+- 夜班当天提示「13:00–15:00 补个觉」
+- 可选的**睡前本地通知**（比建议入睡时间提前 20 分钟），设置里可关
+
+### 6. 班组对照
+
+- **今天谁上班**：一览今天各班组班次，点某个班组看它未来 7 天
+- **换班找人**：选日期 + 班次，筛出那天「休息可代班」和「同班次可对调」的班组
+- **本周 / 整月**：整月按 10 天一块分三段显示，不用横向滑动
+
+### 7. 日历写入
+
+- 把未来 30 天班次写入**你选的日历**（不新建日历），每条带提前提醒
+- 再次写入只清理自己生成的事件，不动你手工建的事件
+
+### 8. 签名与续签
+
+- 读取安装包内描述文件，算出**真实到期时刻**（精确到分钟）
+- 到期前 36 小时 / 6 小时各发一条**本地通知**提醒续签
+- 设置里显示剩余天数（≤2 天变橙、过期变红）
+
+### 9. 界面
+
+- 深色 Hero 渐变卡 + 品牌橙 `#FF8A00` + 系统分组背景
+- 跟随系统深浅色；正文最小 13pt；触控区域 ≥44pt
+- 底部浮动玻璃胶囊标签栏（Liquid Glass，iOS 26；开启「降低透明度/增强对比度」时自动退回实色）
+
+---
+
+## 三、工程结构
+
+```
+ShiftAlarm/
+├── project.yml                    XcodeGen 工程定义（iOS 26.0，bundle id com.example.ShiftAlarm）
+├── Sources/
+│   ├── ShiftAlarmApp.swift        入口 + 根视图（自绘标签栏、补排、天气刷新）
+│   ├── Plan.swift                 数据模型与排班引擎（ShiftKind / ShiftDef / Plan / PlannedAlarm）
+│   ├── PlanStore.swift            持久化（Codable + UserDefaults）
+│   ├── AlarmService.swift         AlarmKit 适配层（唯一的 AlarmKit 调用点）
+│   ├── LiveActivityManager.swift  实时活动管理（复用/清理/自动结束）
+│   ├── WeatherService.swift       Open-Meteo 天气查询与预警判定
+│   ├── SleepAdvice.swift          睡眠建议 + 睡前通知
+│   ├── CalendarSync.swift         日历写入（EventKit，写入已有日历）
+│   ├── SigningInfo.swift          读 embedded.mobileprovision + 掉签提醒
+│   ├── SoundConfig.swift          闹钟音色配置（当前仅系统默认）
+│   ├── GlassSupport.swift         Liquid Glass 封装 + 辅助功能回退
+│   ├── CalendarView.swift         班表页（Hero 卡 + 月历）
+│   ├── CrewsView.swift            班组页（本周/整月、今天谁上班、换班找人、班组 7 天详情）
+│   ├── RulesView.swift            规律页（预设、循环编辑、班次时间）
+│   ├── AlarmsView.swift           闹钟页（总开关、天气横幅、睡眠建议、试验闹钟、列表）
+│   ├── QuickStartView.swift       快速排班向导
+│   ├── DayDetailView.swift        单日详情
+│   ├── SettingsView.swift         设置（日历、签名、声音、睡眠提醒、清空闹钟等）
+│   ├── ShiftStopIntent.swift      闹钟停止时启动实时活动的 AppIntent
+│   ├── PlanTransfer.swift         排班导入/导出（JSON）
+│   ├── SyncLog.swift              补排记录
+│   └── Theme.swift                颜色、卡片、字号等设计系统
+├── Shared/ShiftActivityAttributes.swift   主 App 与 Widget 共享的活动属性
+├── Widget/ShiftAlarmWidget.swift          锁屏卡片 + 灵动岛
+└── Sounds/                        （空；自定义音色已移除）
+```
+
+### 数据模型要点
+
+- **周期循环**：`pattern: [ShiftKind]` + `anchor`（循环起始日）+ `crews` / `myCrew`；某天班次 = `pattern[(daysBetween(anchor, date) + myCrew × stride) mod len]`
+- **手动覆盖**：`overrides[日期] = ShiftKind`，只作用于自己班组
+- **闹钟排程**：`upcomingAlarms` 展开未来 30 天 → 每个闹钟带唯一 key（日期 | 班次 | 时间 | 音色 | 天气提前量）→ `booked[key] = UUID`
+- **重排触发**：`Plan.signature` 变化（改规律/班组/班次时间/总开关/覆盖）或天气提前量变化时重新同步
+
+---
+
+## 四、构建
+
+### GitHub Actions（推荐，无需 Mac）
+
+`.github/workflows/build-ipa.yml`：
+
+1. 检出代码 → `brew install xcodegen ffmpeg`
+2. 若 `VoiceSources/*.mp3` 存在则转成 `.caf`（截 25 秒）
+3. `xcodegen generate` → `xcodebuild -configuration Release`（不签名）
+4. 打包 `Payload/` 为 `ShiftAlarm-unsigned.ipa`
+5. 上传 artifact + **自动发布 GitHub Release**（tag 为 `v<版本号>`）
+
+Actions 页面 → 运行工作流；产物在 Releases 与 Artifacts 两处都有。
+
+### 本地 macOS
+
+```bash
+brew install xcodegen
+cd ShiftAlarm
+xcodegen generate
+./build-unsigned-ipa.sh
+```
+
+---
+
+## 五、版本历史
+
+| 版本 | 主要内容 |
+| --- | --- |
+| v0.1 | 原型 + iOS 工程骨架（SwiftUI + AlarmKit），五班三倒 |
+| v0.3 | 快速排班向导、单日详情改日期 |
+| v0.4 | 签名面板与掉签通知、日历写入带提醒 |
+| v0.5 | 排班导入导出、同步日志 |
+| v1.0 | 「清除所有系统闹钟」 |
+| v1.1 | 掉签提醒确认反馈、清空记录二次确认 |
+| v1.2 | 下一个闹钟语义修正、日历字号、整月三块十天、学班第二闹钟 |
+| v1.3 | 自定义闹钟音色（5 首歌打包为 caf） |
+| v1.4 ~ v1.5 | 自动挑选歌曲高潮段（按能量分析） |
+| v1.6 | 实时活动倒计时修复、自动结束、手动关闭入口 |
+| v1.7 | 换音色强制重排闹钟 |
+| v1.8 | HIG 改版：字号、触控、间距、对比度 |
+| v1.9 ~ v1.10 | Liquid Glass 控制层、自绘浮动标签栏 |
+| v1.11 | 修复日期详情「完成」被玻璃层拦截 |
+| v1.12 | 天气联动、睡眠建议、班组对照增强 |
+| v1.13 | 移除仓库内歌曲（改回系统默认音）、README 完善 |
+
+---
+
+## 六、已知限制
+
+- **免费 Apple ID**：签名 7 天，需 SideStore 续签或电脑重签；最多同时 3 个 App
+- **自定义闹钟音色**：已从公开仓库移除歌曲；如需恢复，把 mp3 放入 `ShiftAlarm/VoiceSources/` 并重新出包（或放回后提交到私有仓库）
+- **天气**：只影响「次日」闹钟；接口失败按无预警处理
+- **实时活动**：系统限制最长约 8 小时；下班后由 App 逻辑或系统收掉
+- **iCloud 同步**：未实现，数据存在本机
+
+## 七、隐私
+
+- 排班数据仅保存在本机 `UserDefaults`
+- 天气查询只发送杭州坐标到 Open-Meteo，不携带账号信息
+- 不收集任何用户数据
+
+---
+
+## 八、原型
+
+`prototype/shift-alarm-prototype.html` 是纯静态 HTML/CSS/JS 交互原型，可直接双击打开：
+
+```
+prototype/shift-alarm-prototype.html?theme=light&view=crew&crew=month
+```
+
+常用参数：`theme`（light/dark）、`view`（crew/rule/alarms）、`panel`（settings/day/quick）、`master=0`（关闭总开关）、`moffset=1`（整月翻到下个月）。

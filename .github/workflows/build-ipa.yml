@@ -1,0 +1,152 @@
+name: Build unsigned IPA
+
+# 没有 Mac 也能出包：GitHub 的 macOS runner 上编译，产出未签名 IPA，
+# 下载到 Windows 用 Sideloadly / AltStore 用你的 Apple ID 签名装到 iPhone。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Xcode 26 才带 AlarmKit；如果这个 runner 不可用，改成 macos-latest
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查 Xcode 与 SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 安装 ffmpeg
+        run: brew install ffmpeg
+
+      - name: 转换闹钟音色（自动挑高潮段）
+        working-directory: ShiftAlarm
+        run: |
+          python3 - <<'PY'
+          import json, os, glob, subprocess, array
+
+          DUR = 25          # 每段多长
+          SKIP_HEAD = 8     # 开头跳过（前奏）
+          SKIP_TAIL = 8     # 结尾跳过（淡出）
+
+          def decode(path):
+              p = subprocess.run(['ffmpeg','-v','quiet','-i',path,'-ac','1','-ar','8000','-f','s16le','-'],
+                                 stdout=subprocess.PIPE, check=True)
+              raw = p.stdout
+              a = array.array('h')
+              a.frombytes(raw[:len(raw)//2*2])
+              return a
+
+          def best_start(samples, sr=8000, dur=DUR):
+              n = len(samples)
+              win = dur * sr
+              if n <= win + (SKIP_HEAD + SKIP_TAIL) * sr:
+                  return 0
+              pref = [0.0] * (n + 1)
+              for i in range(n):
+                  s = samples[i]
+                  pref[i+1] = pref[i] + float(s) * s
+              lo = SKIP_HEAD * sr
+              hi = n - win - SKIP_TAIL * sr
+              best, best_score = lo, -1.0
+              for st in range(lo, max(lo, hi) + 1, sr):
+                  score = pref[st+win] - pref[st]
+                  if score > best_score:
+                      best_score, best = score, st
+              return best // sr
+
+          manual = {}
+          if os.path.exists('VoiceSources/clips.json'):
+              clipped = json.load(open('VoiceSources/clips.json', encoding='utf-8'))
+              manual = {k: v for k, v in clipped.items() if isinstance(v, dict) and v.get('start') is not None}
+
+          os.makedirs('Sounds', exist_ok=True)
+          report = []
+          for f in sorted(glob.glob('VoiceSources/*.mp3')):
+              base = os.path.basename(f)[:-4]
+              if base in manual:
+                  start = int(manual[base]['start']); how = '手动'
+              else:
+                  start = best_start(decode(f)); how = '自动'
+              print(f'{base}: start={start}s ({how})')
+              report.append({'file': base, 'start': start, 'how': how})
+              subprocess.run(['ffmpeg','-y','-v','quiet','-ss',str(start),'-t',str(DUR),'-i',f,
+                              '-ac','1','-ar','44100','-af','afade=t=in:st=0:d=0.5',
+                              f'/tmp/{base}.wav'], check=True)
+              subprocess.run(['afconvert','-f','caff','-d','ima4','-c','1',
+                              f'/tmp/{base}.wav', f'Sounds/{base}.caf'], check=True)
+
+          open('Sounds/_detected.json','w',encoding='utf-8').write(json.dumps(report, ensure_ascii=False, indent=2))
+          print('---- 成品 ----')
+          for r in report:
+              print(r['file'], r['start'], r['how'])
+          PY
+          ls -lh Sounds
+
+      - name: 生成 Xcode 工程
+        working-directory: ShiftAlarm
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        working-directory: ShiftAlarm
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ShiftAlarm.xcodeproj \
+            -scheme ShiftAlarm \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: 读取版本号
+        id: ver
+        working-directory: ShiftAlarm
+        run: |
+          V=$(grep -m1 'MARKETING_VERSION' project.yml | sed 's/.*"\(.*\)".*/\1/')
+          B=$(grep -m1 'CURRENT_PROJECT_VERSION' project.yml | sed 's/.*"\(.*\)".*/\1/')
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          echo "name=v$V (build $B)" >> "$GITHUB_OUTPUT"
+          echo "version=$V build $B"
+      - name: 打包成 IPA
+        working-directory: ShiftAlarm
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          echo "APP: $APP_PATH"
+          if [ -z "$APP_PATH" ]; then echo "没找到 .app，编译可能失败了"; exit 1; fi
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry ShiftAlarm-unsigned.ipa Payload
+          ls -lh ShiftAlarm-unsigned.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShiftAlarm-unsigned-ipa
+          path: ShiftAlarm/ShiftAlarm-unsigned.ipa
+          if-no-files-found: error
+
+      - name: 发布到 GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: 班表闹钟 ${{ steps.ver.outputs.name }}
+          body: |
+            自动构建 · 未签名 IPA。
+            下载后用 SideStore（推荐）或 Sideloadly 安装到 iPhone。
+          files: ShiftAlarm/ShiftAlarm-unsigned.ipa
+          overwrite_files: true
