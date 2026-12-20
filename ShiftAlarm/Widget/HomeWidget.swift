@@ -193,13 +193,13 @@ struct ShiftWidgetIntent: WidgetConfigurationIntent {
     static var description = IntentDescription("选择排班模板和班组，组件会自己算出今天班次和下一个闹钟。")
 
     @Parameter(title: "排班模板")
-    var preset: WidgetPreset
+    var preset: WidgetPreset?
 
     @Parameter(title: "我的班组（第几个）", default: 1)
     var crew: Int
 
     @Parameter(title: "循环起始日")
-    var anchor: Date
+    var anchor: Date?
 
     init() {
         preset = .fiveShift
@@ -214,10 +214,10 @@ enum WidgetPlanMath {
     static func compute(configuration: ShiftWidgetIntent, now: Date) -> HomeWidgetSnapshot {
         let cal = Calendar(identifier: .gregorian)
         let today = cal.startOfDay(for: now)
-        let anchor = cal.startOfDay(for: configuration.anchor)
+        let anchor = cal.startOfDay(for: configuration.anchor ?? now)
         let days = cal.dateComponents([.day], from: anchor, to: today).day ?? 0
 
-        let preset = configuration.preset
+        let preset = configuration.preset ?? .fiveShift
         let pattern = preset.pattern
         let crews = preset.crewCount
         let stride = (crews > 1 && pattern.count % crews == 0) ? pattern.count / crews : 0
