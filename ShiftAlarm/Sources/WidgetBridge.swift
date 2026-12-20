@@ -9,7 +9,12 @@ enum WidgetBridge {
 
     /// App Group 容器是否可用（免费签名可能被剥离 entitlement）
     static var groupAvailable: Bool {
-        UserDefaults(suiteName: suiteName) != nil
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suiteName) != nil
+    }
+
+    /// 共享容器路径（诊断用）
+    static var containerPath: String {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suiteName)?.path ?? "（无）"
     }
 
     static var lastWrite: Date? {

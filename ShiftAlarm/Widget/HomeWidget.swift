@@ -112,8 +112,11 @@ struct ShiftHomeWidgetView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "bell")
                         .font(.title3)
-                    Text("打开倒班助手")
+                    Text(UserDefaults(suiteName: widgetSuiteName) == nil
+                         ? "读取不到共享数据（App Group 未生效）"
+                         : "还没有排班数据\n打开倒班助手一次即可同步")
                         .font(.caption)
+                        .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }
             }

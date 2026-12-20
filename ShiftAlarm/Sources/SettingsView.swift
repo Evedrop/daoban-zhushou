@@ -167,9 +167,13 @@ struct SettingsView: View {
                 Section("桌面小组件") {
                     Text(WidgetBridge.groupAvailable
                          ? "App Group：可用"
-                         : "App Group：不可用（免费签名可能剥掉了 entitlement）")
+                         : "App Group：不可用（签名没给 App Group 权限）")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                    Text("容器：" + WidgetBridge.containerPath)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                     if let date = WidgetBridge.lastWrite {
                         Text("上次写入：" + date.formatted(date: .omitted, time: .shortened))
                             .font(.footnote)
