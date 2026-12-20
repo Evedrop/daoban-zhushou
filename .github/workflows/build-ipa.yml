@@ -151,7 +151,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: 班表闹钟 ${{ steps.ver.outputs.name }}
+          name: 倒班助手 ${{ steps.ver.outputs.name }}
           body: |
             自动构建 · 未签名 IPA。
             下载后用 SideStore（推荐）或 Sideloadly 安装到 iPhone。

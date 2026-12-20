@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.20"
-    CURRENT_PROJECT_VERSION: "33"
+    MARKETING_VERSION: "1.21"
+    CURRENT_PROJECT_VERSION: "34"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -44,8 +44,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: 倒班助手
-        CFBundleShortVersionString: "1.20"
-        CFBundleVersion: "33"
+        CFBundleShortVersionString: "1.21"
+        CFBundleVersion: "34"
         UILaunchScreen: {}
         UIUserInterfaceStyle: Automatic
         UIRequiresFullScreen: true

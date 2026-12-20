@@ -41,8 +41,18 @@ struct ShiftHomeEntry: TimelineEntry {
 
 // MARK: - 自配置用到的模板（不依赖 App Group）
 
-enum WidgetShiftKind: String {
+enum WidgetShiftKind: String, CaseIterable, AppEnum {
     case morning, afternoon, night, study, rest
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "今天是什么班"
+
+    static var caseDisplayRepresentations: [WidgetShiftKind: DisplayRepresentation] = [
+        .morning: "早班",
+        .afternoon: "中班",
+        .night: "夜班",
+        .study: "学习",
+        .rest: "休息"
+    ]
 
     var colorHex: String {
         switch self {
@@ -201,10 +211,14 @@ struct ShiftWidgetIntent: WidgetConfigurationIntent {
     @Parameter(title: "循环起始日")
     var anchor: Date?
 
+    @Parameter(title: "今天是什么班（对齐用，最省事）")
+    var todayShift: WidgetShiftKind?
+
     init() {
         preset = .fiveShift
         crew = 1
         anchor = Date()
+        todayShift = nil
     }
 }
 
@@ -219,17 +233,35 @@ enum WidgetPlanMath {
 
         let preset = configuration.preset ?? .fiveShift
         let pattern = preset.pattern
+
+        // 对齐方式一（最省事）：直接指定「今天是什么班」
+        if let todayShift = configuration.todayShift, let base = pattern.firstIndex(of: todayShift) {
+            func kind(on date: Date) -> WidgetShiftKind {
+                let d = cal.dateComponents([.day], from: today, to: date).day ?? 0
+                let i = ((base + d) % pattern.count + pattern.count) % pattern.count
+                return pattern[i]
+            }
+            return makeSnapshot(preset: preset, kind: kind, today: today, now: now)
+        }
+
+        // 对齐方式二：循环起始日 + 我的班组
         let crews = preset.crewCount
         let stride = (crews > 1 && pattern.count % crews == 0) ? pattern.count / crews : 0
         let crew = max(0, configuration.crew - 1)
-
-        func kind(on date: Date) -> WidgetShiftKind {
+        func kind2(on date: Date) -> WidgetShiftKind {
             let n = (cal.dateComponents([.day], from: anchor, to: date).day ?? 0) + crew * stride
             let i = ((n % pattern.count) + pattern.count) % pattern.count
             return pattern[i]
         }
+        return makeSnapshot(preset: preset, kind: kind2, today: today, now: now)
+    }
 
-        let todayKind = kind(on: today)
+    private static func makeSnapshot(preset: WidgetPreset,
+                                     kind: (Date) -> WidgetShiftKind,
+                                     today: Date,
+                                     now: Date) -> HomeWidgetSnapshot {
+        let cal = Calendar(identifier: .gregorian)
+        let todayKind = kind(today)
         let todayName = todayKind == .rest ? "休息" : preset.displayName(for: todayKind)
 
         var nextLabel = "—"
@@ -237,7 +269,7 @@ enum WidgetPlanMath {
 
         for offset in 0...10 {
             guard let date = cal.date(byAdding: .day, value: offset, to: today) else { continue }
-            let k = kind(on: date)
+            let k = kind(date)
             guard !k.isRest else { continue }
             let fire = cal.date(byAdding: .minute, value: k.startMinute - k.lead, to: date) ?? date
             guard fire > now else { continue }

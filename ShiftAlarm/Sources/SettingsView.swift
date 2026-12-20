@@ -192,6 +192,12 @@ struct SettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    Text("小组件配置参考：模板 \(store.plan.patternName) · 班组 \(store.plan.crewName(store.plan.myCrew))（第 \(store.plan.myCrew + 1) 个）· 起始日 \(CalendarX.isoKey(store.plan.anchor))")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("长按小组件 → 编辑小组件 → 选「今天是什么班」= 今天的班次，最省事")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     Button("重新写入小组件数据") {
                         WidgetBridge.update(plan: store.plan)
                     }
