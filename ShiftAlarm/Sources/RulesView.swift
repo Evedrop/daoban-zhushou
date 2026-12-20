@@ -291,10 +291,20 @@ struct PresetCard: View {
 struct ShiftSettingsView: View {
     @EnvironmentObject private var store: PlanStore
 
-    private let editable: [ShiftKind] = [.morning, .afternoon, .night, .study]
+    private let editable: [ShiftKind] = [.morning, .afternoon, .night, .study, .custom1, .custom2, .custom3]
 
     var body: some View {
         Form {
+            Section {
+                Button("恢复默认班次（早/中/夜/学/休）") {
+                    for def in Presets.standardShifts {
+                        store.updateShift(def)
+                    }
+                }
+            } footer: {
+                Text("把班次的名称、颜色、开始时间、时长、提前量恢复成默认值。切换排班模板时也会自动套用对应模板的班次定义。")
+            }
+
             ForEach(editable) { kind in
                 Section {
                     DatePicker("开始时间", selection: startBinding(kind), displayedComponents: .hourAndMinute)

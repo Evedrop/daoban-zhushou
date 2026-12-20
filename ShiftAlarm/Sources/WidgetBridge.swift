@@ -16,6 +16,11 @@ enum WidgetBridge {
         UserDefaults.standard.object(forKey: lastWriteKey) as? Date
     }
 
+    /// 小组件最后一次读取共享数据的时刻（由小组件写入，App 读取）
+    static var lastRead: Date? {
+        UserDefaults(suiteName: suiteName)?.object(forKey: "widget.lastRead") as? Date
+    }
+
     struct Snapshot: Codable {
         var todayShift: String
         var todayColorHex: String

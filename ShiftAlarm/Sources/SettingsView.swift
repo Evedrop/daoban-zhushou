@@ -179,6 +179,15 @@ struct SettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    if let read = WidgetBridge.lastRead {
+                        Text("小组件读取：" + read.formatted(date: .omitted, time: .shortened))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("小组件还没读过数据")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     Button("重新写入小组件数据") {
                         WidgetBridge.update(plan: store.plan)
                     }

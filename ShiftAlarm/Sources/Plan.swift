@@ -316,6 +316,20 @@ struct Preset: Identifiable, Hashable {
 }
 
 enum Presets {
+    /// 标准班次定义（早 / 中 / 夜 / 学 / 休），套用没有自定义班次的模板时用它恢复
+    static let standardShifts: [ShiftDef] = [
+        ShiftDef(kind: .morning, name: "早班", short: "早", startMinute: 8 * 60,
+                 hours: 8, leadMinutes: 30, colorHex: "#FF9F0A", alarmEnabled: true),
+        ShiftDef(kind: .afternoon, name: "中班", short: "中", startMinute: 16 * 60,
+                 hours: 8, leadMinutes: 30, colorHex: "#0A84FF", alarmEnabled: true),
+        ShiftDef(kind: .night, name: "夜班", short: "夜", startMinute: 0,
+                 hours: 8, leadMinutes: 45, colorHex: "#BF5AF2", alarmEnabled: true),
+        ShiftDef(kind: .study, name: "学习", short: "学", startMinute: 9 * 60,
+                 hours: 8, leadMinutes: 30, colorHex: "#0E8A9E", alarmEnabled: true),
+        ShiftDef(kind: .rest, name: "休息", short: "休", startMinute: 0,
+                 hours: 0, leadMinutes: 0, colorHex: "#D1D1D6", alarmEnabled: false)
+    ]
+
     static let all: [Preset] = [
         Preset(name: "五班三倒",
                pattern: [.study, .morning, .morning, .afternoon, .afternoon,

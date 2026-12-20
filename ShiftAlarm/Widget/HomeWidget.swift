@@ -49,6 +49,10 @@ struct ShiftHomeProvider: TimelineProvider {
     }
 
     private func loadEntry() -> ShiftHomeEntry {
+        // 心跳：记录小组件读数据的时刻（App 设置页会显示）
+        if let defaults = UserDefaults(suiteName: widgetSuiteName) {
+            defaults.set(Date(), forKey: "widget.lastRead")
+        }
         if let defaults = UserDefaults(suiteName: widgetSuiteName),
            let data = defaults.data(forKey: widgetSnapshotKey),
            let snapshot = try? JSONDecoder().decode(HomeWidgetSnapshot.self, from: data) {

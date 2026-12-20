@@ -36,8 +36,9 @@ final class PlanStore: ObservableObject {
         if plan.myCrew >= preset.crews { plan.myCrew = 0 }
         plan.overrides = [:]
         plan.alarmOff = [:]
-        // 模板自带班次定义（名称/颜色/起止时间/提前量）时一并套用
-        for def in preset.shifts {
+        // 模板自带班次定义时套用它；没有就恢复标准的早/中/夜/学/休
+        let defs = preset.shifts.isEmpty ? Presets.standardShifts : preset.shifts
+        for def in defs {
             if let index = plan.shifts.firstIndex(where: { $0.kind == def.kind }) {
                 plan.shifts[index] = def
             } else {
