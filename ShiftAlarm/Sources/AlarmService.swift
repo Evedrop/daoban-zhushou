@@ -153,16 +153,23 @@ final class AlarmService: ObservableObject {
             )
         }
         let desiredKeys = Set(desired.map(\.id))
+
+        // 以系统为准校准 booked：重装 App / 系统清理 / 闹钟被手动删掉后，
+        // plan.booked 里还留着记录，但系统里其实已经没有这条闹钟了 ——
+        // 不做这步校验就会一直「复用旧记录」而不补排，导致到点不响。
+        let liveIDs: Set<UUID>? = (try? manager.alarms).map { Set($0.map(\.id)) }
+        let known = plan.booked.filter { liveIDs?.contains($0.value) ?? true }
+
         var result: [String: UUID] = [:]
 
         // 1. 撤掉不再需要的（改班、改时间、关总开关都会走到这里）
-        for (key, id) in plan.booked where !desiredKeys.contains(key) {
+        for (key, id) in known where !desiredKeys.contains(key) {
             try? await manager.cancel(id: id)
         }
 
         // 2. 保留已有的，补排新增的
         for alarm in desired {
-            if let existing = plan.booked[alarm.id] {
+            if let existing = known[alarm.id] {
                 result[alarm.id] = existing
                 continue
             }
