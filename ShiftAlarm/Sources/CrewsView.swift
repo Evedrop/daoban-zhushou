@@ -9,6 +9,7 @@ struct MonthBlock: Identifiable {
 
 struct CrewsTab: View {
     @EnvironmentObject private var store: PlanStore
+    @ObservedObject private var ledger = SwapLedger.shared
     @State private var weekStart = CalendarX.startOfWeek(Date())
     @State private var showRename = false
     @State private var monthMode = false
@@ -17,6 +18,8 @@ struct CrewsTab: View {
     @State private var detailCrew = -1
     @State private var swapDate = CalendarX.startOfDay(Date())
     @State private var swapShift: ShiftKind = .morning
+    @State private var coRestTarget: Int = -1   // -1 = 周末双休；>=0 = 其他班组
+    @State private var swapDraft: SwapDraft?
 
     private var plan: Plan { store.plan }
     private var days: [Date] { (0..<7).map { CalendarX.addDays(weekStart, $0) } }
@@ -74,12 +77,16 @@ struct CrewsTab: View {
                             myWeekCard
                         }
                         todayRosterCard
+                        coRestCard
                         swapCard
+                        swapLedgerCard
                         Text(dynamicFooter)
                             .font(.app(12))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
                     } else {
+                        coRestCard
+                        swapLedgerCard
                         emptyCard
                     }
                 }
@@ -109,6 +116,93 @@ struct CrewsTab: View {
             CrewDetailSheet(crew: detailCrew)
                 .environmentObject(store)
         }
+        .sheet(item: $swapDraft) { draft in
+            AddSwapSheet(draft: draft)
+        }
+    }
+
+    // MARK: 同休查询（约对象 / 朋友 / 家人哪天一起休）
+
+    private var coRestCard: some View {
+        let start = CalendarX.startOfDay(Date())
+        let otherCrews = (0..<plan.crews).filter { $0 != plan.myCrew }
+        let effectiveTarget = (coRestTarget >= 0 && otherCrews.contains(coRestTarget)) ? coRestTarget : -1
+        let sharedDays: [Date] = (0..<30).compactMap { offset in
+            let d = CalendarX.addDays(start, offset)
+            let iso = CalendarX.isoKey(d)
+            let myRest = plan.shiftDef(plan.shift(on: d)).isRest || DayMarks.isOff(iso)
+            guard myRest else { return nil }
+            let partnerRest = effectiveTarget == -1
+                ? (CalendarX.weekdayIndex(d) >= 5)
+                : plan.shiftDef(plan.shift(on: d, crew: effectiveTarget)).isRest
+            return partnerRest ? d : nil
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("同休查询")
+                    .font(.app(13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("未来 30 天共 \(sharedDays.count) 天")
+                    .font(.app(12, weight: .semibold))
+                    .foregroundStyle(Color.brand)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    coRestPill("周末双休", selected: effectiveTarget == -1) {
+                        Haptics.selection()
+                        coRestTarget = -1
+                    }
+                    ForEach(otherCrews, id: \.self) { crew in
+                        coRestPill(plan.crewName(crew), selected: effectiveTarget == crew) {
+                            Haptics.selection()
+                            coRestTarget = crew
+                        }
+                    }
+                }
+            }
+
+            if sharedDays.isEmpty {
+                Text("未来 30 天没有重合的休息日")
+                    .font(.app(12.5))
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(sharedDays, id: \.self) { day in
+                            let diff = CalendarX.daysBetween(start, day)
+                            VStack(spacing: 2) {
+                                Text("\(CalendarX.cal.component(.month, from: day))/\(CalendarX.cal.component(.day, from: day))")
+                                    .font(.app(13.5, weight: .bold, design: .rounded))
+                                    .monospacedDigit()
+                                Text(diff == 0 ? "今天" : "周\(CalendarX.weekShort[CalendarX.weekdayIndex(day)]) · \(diff)天后")
+                                    .font(.app(10.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.brand.opacity(0.11)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.brand.opacity(0.25), lineWidth: 0.5))
+                        }
+                    }
+                }
+            }
+        }
+        .card()
+    }
+
+    private func coRestPill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.app(12, weight: .semibold))
+                .foregroundStyle(selected ? .white : .secondary)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(selected ? Color.brand : Color.restGray))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 今天谁上班 / 换班找人
@@ -177,15 +271,144 @@ struct CrewsTab: View {
                         Text(plan.crewName(crew))
                             .font(.app(14, weight: .semibold))
                         Text(k == .rest ? "休息，可代班" : "同班次，可对调")
-                            .font(.app(13))
+                            .font(.app(12.5))
                             .foregroundStyle(.secondary)
                         Spacer()
+                        Button("记一笔") {
+                            Haptics.light()
+                            swapDraft = SwapDraft(
+                                date: swapDate,
+                                crewName: plan.crewName(crew),
+                                shiftName: plan.shiftDef(swapShift).name,
+                                defaultDirection: k == .rest ? .iOweThem : .mutual
+                            )
+                        }
+                        .font(.app(12, weight: .semibold))
+                        .foregroundStyle(Color.brand)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.brand.opacity(0.13)))
+                        .buttonStyle(.plain)
                     }
                     .frame(height: 40)
                 }
             }
         }
         .card()
+    }
+
+    // MARK: 换班欠班账本（独立卡片，单人/多班组均可用）
+
+    private var swapLedgerCard: some View {
+        let iOwe = ledger.iOweCount
+        let owedMe = ledger.owedToMeCount
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("换班账本")
+                    .font(.app(13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                if iOwe > 0 || owedMe > 0 {
+                    Text("我欠 \(iOwe) · 欠我 \(owedMe)")
+                        .font(.app(11, weight: .semibold))
+                        .foregroundStyle(Color.brand)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.brand.opacity(0.13)))
+                }
+                Spacer()
+                Button {
+                    Haptics.light()
+                    swapDraft = SwapDraft(
+                        date: swapDate,
+                        crewName: "",
+                        shiftName: plan.shiftDef(plan.shift(on: swapDate)).isRest ? "" : plan.shiftDef(plan.shift(on: swapDate)).name,
+                        defaultDirection: .iOweThem
+                    )
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "plus")
+                            .font(.app(11, weight: .bold))
+                        Text("记换班")
+                            .font(.app(12, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.brand)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.brand.opacity(0.13)))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if ledger.records.isEmpty {
+                Text("还没有记录。点右上角「+ 记换班」填写对方姓名，清清楚楚记下是谁欠谁的班。")
+                    .font(.app(12.5))
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(ledger.records) { rec in
+                    let dirColor = directionColor(rec.direction)
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(rec.headline)
+                                    .font(.app(13.5, weight: .bold))
+                                    .foregroundStyle(rec.settled ? Color.secondary : dirColor)
+                                    .strikethrough(rec.settled)
+                                if !rec.crewName.isEmpty && rec.crewName != rec.personName {
+                                    Text(rec.crewName)
+                                        .font(.app(10.5, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(Capsule().fill(Color.restGray))
+                                }
+                            }
+                            Text(recordSubtitle(rec))
+                                .font(.app(12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button {
+                            Haptics.selection()
+                            ledger.toggleSettled(rec.id)
+                        } label: {
+                            Text(rec.settled ? "已还清" : "待还")
+                                .font(.app(11.5, weight: .semibold))
+                                .foregroundStyle(rec.settled ? Color.green : dirColor)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill((rec.settled ? Color.green : dirColor).opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            ledger.remove(rec.id)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.app(16))
+                                .foregroundStyle(.secondary.opacity(0.55))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .card()
+    }
+
+    private func directionColor(_ direction: SwapDirection) -> Color {
+        switch direction {
+        case .iOweThem: return Color.brand
+        case .theyOweMe: return Color(hex: "#0A84FF")
+        case .mutual: return Color(hex: "#0E8A9E")
+        }
+    }
+
+    private func recordSubtitle(_ rec: SwapRecord) -> String {
+        var parts: [String] = [rec.dateISO]
+        if !rec.shiftName.isEmpty { parts.append(rec.shiftName) }
+        if !rec.note.isEmpty { parts.append(rec.note) }
+        return parts.joined(separator: " · ")
     }
 
     private var dynamicFooter: String {
@@ -631,6 +854,96 @@ struct CrewDetailSheet: View {
             .background(Color.pageBackground)
             .navigationTitle(store.plan.crewName(crew) + " · 未来 7 天")
             .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - 新增换班记录弹窗
+
+struct SwapDraft: Identifiable {
+    let id = UUID()
+    let date: Date
+    let crewName: String
+    let shiftName: String
+    let defaultDirection: SwapDirection
+}
+
+struct AddSwapSheet: View {
+    let draft: SwapDraft
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var date: Date
+    @State private var personName: String
+    @State private var crewName: String
+    @State private var direction: SwapDirection
+    @State private var shiftName: String
+    @State private var note: String
+
+    init(draft: SwapDraft) {
+        self.draft = draft
+        _date = State(initialValue: draft.date)
+        _personName = State(initialValue: "")
+        _crewName = State(initialValue: draft.crewName)
+        _direction = State(initialValue: draft.defaultDirection)
+        _shiftName = State(initialValue: draft.shiftName)
+        _note = State(initialValue: "")
+    }
+
+    private var canSave: Bool {
+        !personName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !crewName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("对方信息") {
+                    TextField("对方姓名（如：小王）", text: $personName)
+                    TextField("所在班组（选填，如：乙班）", text: $crewName)
+                }
+
+                Section {
+                    Picker("欠班方向", selection: $direction) {
+                        ForEach(SwapDirection.allCases) { dir in
+                            Text(dir.title).tag(dir)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("是谁欠谁的班")
+                } footer: {
+                    Text(direction.hint)
+                }
+
+                Section("日期与班次") {
+                    DatePicker("换班日期", selection: $date, displayedComponents: .date)
+                    TextField("班次（如：早班）", text: $shiftName)
+                    TextField("备注（选填）", text: $note)
+                }
+            }
+            .navigationTitle("记录换班")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("保存") {
+                        SwapLedger.shared.add(
+                            date: date,
+                            personName: personName,
+                            crewName: crewName,
+                            direction: direction,
+                            shiftName: shiftName,
+                            note: note
+                        )
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(!canSave)
+                }
+            }
         }
         .presentationDetents([.medium, .large])
     }

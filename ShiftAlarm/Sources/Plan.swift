@@ -245,14 +245,15 @@ struct Plan: Codable, Equatable {
             result.append(PlannedAlarm(id: key, fireDate: fire, shiftDate: date,
                                        kind: kind, minutes: minutes, dayOffset: dayOffset))
 
-            // 该班次的「第二个闹钟」——例如学班午休结束、下午继续上课
+            // 该班次的「第二个闹钟」——支持出门 / 午休双闹钟；夜班晚上时刻落在前一天
             if let second = SecondAlarmConfig.minute(for: kind) {
-                let base = CalendarX.startOfDay(date)
+                let dayShift2 = (def.startMinute < 4 * 60 && second >= 18 * 60) ? -1 : 0
+                let base = CalendarX.addDays(CalendarX.startOfDay(date), dayShift2)
                 if let fire2 = CalendarX.cal.date(byAdding: .minute, value: second, to: base),
                    fire2 > now {
                     let key2 = "\(CalendarX.isoKey(date))|\(kind.rawValue)|second|\(CalendarX.timeLabel(second))|\(SoundConfig.currentID)"
                     result.append(PlannedAlarm(id: key2, fireDate: fire2, shiftDate: date,
-                                               kind: kind, minutes: second, dayOffset: 0))
+                                               kind: kind, minutes: second, dayOffset: dayShift2))
                 }
             }
         }

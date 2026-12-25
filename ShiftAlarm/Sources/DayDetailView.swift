@@ -7,9 +7,11 @@ struct DayDetailView: View {
     @ObservedObject private var marks = DayMarksStore.shared
 
     @State private var current: Date
+    @State private var noteDraft: String = ""
 
     init(date: Date) {
         _current = State(initialValue: CalendarX.startOfDay(date))
+        _noteDraft = State(initialValue: DayMarks.note(CalendarX.isoKey(date)))
     }
 
     private var plan: Plan { store.plan }
@@ -101,12 +103,16 @@ struct DayDetailView: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(false)
+        .onChange(of: current) { _, newDate in
+            noteDraft = DayMarks.note(CalendarX.isoKey(newDate))
+        }
     }
 
     // MARK: 日期头（可以改日期）
 
     private var dateHeader: some View {
-        VStack(spacing: 6) {
+        let badge = ChinaHolidays.badge(for: current)
+        return VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Button {
                     current = CalendarX.addDays(current, -1)
@@ -136,6 +142,15 @@ struct DayDetailView: View {
                         .background(Circle().fill(Color.restGray))
                 }
                 .buttonStyle(.plain)
+            }
+
+            if badge.isFestival {
+                Text(badge.isStatutory ? "法定节假日 · \(badge.label)" : badge.label)
+                    .font(.app(11.5, weight: .semibold))
+                    .foregroundStyle(badge.isStatutory ? Color(hex: "#FF3B30") : Color.brand)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill((badge.isStatutory ? Color(hex: "#FF3B30") : Color.brand).opacity(0.12)))
             }
 
             Text(subtitle)
@@ -194,26 +209,55 @@ struct DayDetailView: View {
         let isLeave = DayMarks.isLeave(iso)
         let isComp = DayMarks.isComp(iso)
         let overtime = DayMarks.overtimeMinutes(iso)
+        let hasAny = DayMarks.hasAnyMark(iso)
         return VStack(alignment: .leading, spacing: 10) {
-            Text("当天标记")
-                .font(.app(13, weight: .semibold))
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("当天标记与备注")
+                    .font(.app(13, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if hasAny {
+                    Button("清空") {
+                        Haptics.light()
+                        DayMarks.clear(iso)
+                        noteDraft = ""
+                        marks.touch()
+                    }
+                    .font(.app(12, weight: .semibold))
+                    .foregroundStyle(.red)
+                }
+            }
             HStack(spacing: 8) {
                 markButton("请假", active: isLeave) {
+                    Haptics.selection()
                     DayMarks.toggle(.leave, iso: iso)
                     marks.touch()
                 }
                 markButton("调休", active: isComp) {
+                    Haptics.selection()
                     DayMarks.toggle(.comp, iso: iso)
                     marks.touch()
                 }
                 markButton(overtime > 0 ? "加班 +\(overtime / 60)h" : "加班", active: overtime > 0) {
+                    Haptics.selection()
                     DayMarks.toggle(.overtime, iso: iso)
                     marks.touch()
                 }
             }
+
+            TextField("添加简短备注（如体检、交接、换班）", text: $noteDraft)
+                .font(.app(13.5))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.restGray))
+                .submitLabel(.done)
+                .onChange(of: noteDraft) { _, newValue in
+                    DayMarks.setNote(newValue, iso: iso)
+                    marks.touch()
+                }
+
             Text(explanation(isLeave: isLeave, isComp: isComp, overtime: overtime))
-                .font(.app(13))
+                .font(.app(12))
                 .foregroundStyle(.secondary)
         }
         .card()

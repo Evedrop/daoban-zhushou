@@ -26,6 +26,15 @@ enum WidgetBridge {
         UserDefaults(suiteName: suiteName)?.object(forKey: "widget.lastRead") as? Date
     }
 
+    struct DayItem: Codable {
+        var dateLabel: String
+        var weekLabel: String
+        var shiftShort: String
+        var colorHex: String
+        var isRest: Bool
+        var isToday: Bool
+    }
+
     struct Snapshot: Codable {
         var todayShift: String
         var todayColorHex: String
@@ -33,6 +42,7 @@ enum WidgetBridge {
         var nextAlarmLabel: String
         var nextAlarmTitle: String
         var updatedAt: Date
+        var upcomingDays: [DayItem]?
     }
 
     static func update(plan: Plan, now: Date = Date(), weatherAdvance: Int = 0) {
@@ -41,13 +51,28 @@ enum WidgetBridge {
         let def = plan.shiftDef(kind)
         let next = plan.effectiveUpcomingAlarms(from: now, days: 30, weatherAdvance: weatherAdvance).first
 
+        let upcomingDays: [DayItem] = (0..<7).map { offset in
+            let d = CalendarX.addDays(today, offset)
+            let k = plan.shift(on: d)
+            let df = plan.shiftDef(k)
+            return DayItem(
+                dateLabel: "\(CalendarX.cal.component(.day, from: d))",
+                weekLabel: offset == 0 ? "今" : CalendarX.weekShort[CalendarX.weekdayIndex(d)],
+                shiftShort: df.short,
+                colorHex: df.colorHex,
+                isRest: df.isRest,
+                isToday: offset == 0
+            )
+        }
+
         let snapshot = Snapshot(
             todayShift: def.isRest ? "休息" : def.name,
             todayColorHex: def.colorHex,
             todayTime: def.isRest ? "今天不用上班" : def.timeRangeLabel,
             nextAlarmLabel: next.map { CalendarX.timeLabel($0.minutes) } ?? "—",
             nextAlarmTitle: next.map { CalendarX.md($0.shiftDate) + " · " + plan.shiftDef($0.kind).name } ?? "暂无闹钟",
-            updatedAt: now
+            updatedAt: now,
+            upcomingDays: upcomingDays
         )
 
         guard let data = try? JSONEncoder().encode(snapshot) else { return }

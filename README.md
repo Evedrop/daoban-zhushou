@@ -43,7 +43,8 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 - **班组轮转**：最多 8 个班组，错位排班；班组名可改
 - **快速排班**：选班组 → 点某天 → 选那天的班 → 同一天有多个同班次时选「第几个」→ 逐天微调 → 应用到整张表
 - **单日调整**：月历点某天 → 改当天班次 / 开关当天闹钟 / 恢复为循环规律
-- **月历**：点日期改班、跨月翻页、月度统计（各班次天数、出勤/休息、工时）
+- **月历**：点日期改班、左右滑动切月、跨月翻页、离线中国法定节假日与农历显示及「接下来的法定节假日」卡片、月度统计（各班次天数、出勤/休息、法定节假日出勤天数、工时）
+- **班表长图导出**：月历右上角一键导出本月班表 3× PNG 长图，方便微信转发或保存相册
 
 ### 2. 系统闹钟（iOS 26+ AlarmKit / iOS 17–25 本地通知回退）
 
@@ -76,15 +77,17 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 ### 6. 班组对照
 
 - **今天谁上班**：一览今天各班组班次，点某个班组看它未来 7 天
-- **换班找人**：选日期 + 班次，筛出那天「休息可代班」和「同班次可对调」的班组
+- **同休查询**：查未来 30 天与「周末双休」或其他班组共同休息的日子
+- **换班找人**：选日期 + 班次，筛出那天「休息可代班」和「同班次可对调」的班组，可一键带入换班账本
+- **换班账本**：独立卡片（单人与多班组均可用），可填写对方姓名与班组，明确区分「我欠对方 / 对方欠我 / 互相对调」，支持标记待还/已还清
 - **本周 / 整月**：整月按 10 天一块分三段显示，不用横向滑动
 
 ### 7. 请假 / 加班 / 调休
 
-- 单日详情里按天标记：**请假**、**调休**、**加班**（加班按 +1h 累加，最长 4h）
+- 单日详情里按天标记：**请假**、**调休**、**加班**（加班按 +1h 累加，最长 4h），并支持填写单日简短备注
 - 请假 / 调休当天**自动跳过闹钟**；加班**延长下班时间**（实时活动结束时间跟着变）
 - 月历摘要分开显示「请假 N 天 · 加班 N 天」
-- 标记独立存在 `dayMarks`（不塞进 Plan），旧数据升级不会解码失败
+- 标记与备注独立存在 `dayMarks`（不塞进 Plan），旧数据升级不会解码失败
 
 ### 8. 排班模板与自定义班次
 
@@ -92,12 +95,12 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
   **护士排班（白/小夜/大夜）**、**做四休二**、**大小周**、**长白班**、**上24休48**、**做六休一**
 - 护士模板**自带班次定义**（白班 / 小夜 / 大夜 / 休息），套用即生效，不会拿早中夜硬套
 - 模板套用时会把自带的班次名称、简称、颜色、起止时间、提前量一起替换
-- 支持**自定义班次**（3 个槽位：自定义 1/2/3），可改名 / 改色 / 改起止时间 / 改提前量
+- 支持**自定义班次**（3 个槽位：自定义 1/2/3），可改名 / 改色 / 改起止时间 / 改提前量；班次时长支持 **1–24 小时**，第二闹钟支持**全 24 小时**选择（夜班晚间第二闹钟自动落在前一天晚上）
 - 底部图例只显示当前循环实际用到的班次
 
-### 9. 桌面小组件（小 / 中 / 锁屏）
+### 9. 桌面小组件（小 / 中 / 大 / 锁屏）
 
-- 小号、中号桌面组件 + 锁屏 inline / rectangular 组件，带随今日班次色变化的右上角柔和光晕与等宽闹钟栏
+- 小号桌面组件、中号桌面组件（含未来 5 天班次条）、大号桌面组件（含未来 7 天排班一览）+ 锁屏 inline / rectangular 组件，带随今日班次色变化的右上角柔和光晕与等宽闹钟栏
 - 使用 **`StaticConfiguration` + `TimelineProvider`**（不依赖 Xcode 的 `Metadata.appintents`，无论 GitHub Actions 还是 Windows `xcross` 构建都能直接正常显示）
 - 数据通过 **动态 App Group**（`Shared/AppGroup.swift`）共享：自动按签名描述文件 `embedded.mobileprovision` / `Info.plist` 中的 `AppGroupId` / Bundle ID 解析真实容器名，兼容 `xcross`（`group.XCR-...`）、SideStore 与 Xcode
 - App 启动和每次排班同步后都会调用 `WidgetBridge.update` 写入快照并主动 `reloadAllTimelines()`；Widget 每 30 分钟或跨零点刷新
@@ -148,21 +151,24 @@ ShiftAlarm/
 │   ├── LiveActivityManager.swift  实时活动管理（复用/清理/自动结束）
 │   ├── WeatherService.swift       Open-Meteo 天气查询、不阻塞定位、超时回退、城市搜索与错误状态
 │   ├── CityPickerView.swift       城市选择页（热门城市 + 搜索）
-│   ├── DayMarks.swift             请假 / 加班 / 调休（按天标记）
+│   ├── DayMarks.swift             请假 / 加班 / 调休与单日简短备注（按天存储）
+│   ├── ChinaHolidays.swift        离线中国法定节假日、农历与近期节假日计算
+│   ├── SwapLedger.swift           换班欠班账本（姓名/班组/方向/待还已还）
+│   ├── ScheduleShareCard.swift    本月班表 3× PNG 长图导出与系统分享弹窗
 │   ├── AppFont.swift              字号四档（全局字体缩放）
 │   ├── OnboardingView.swift       首次启动三步引导
-│   ├── WidgetBridge.swift         小组件快照写入（动态 App Group）
+│   ├── WidgetBridge.swift         小组件快照写入（含未来 7 天一览 + 动态 App Group）
 │   ├── SleepAdvice.swift          睡眠建议 + 睡前通知
 │   ├── CalendarSync.swift         日历写入（EventKit，写入已有日历）
 │   ├── SigningInfo.swift          读 embedded.mobileprovision + 掉签提醒
 │   ├── SoundConfig.swift          闹钟音色配置（当前仅系统默认）
 │   ├── GlassSupport.swift         Liquid Glass 封装（iOS 17–25 回退毛玻璃 + 辅助功能回退）
-│   ├── CalendarView.swift         班表页（动态光晕 Hero 卡 + 柔和色块月历 + 比例分布统计）
-│   ├── CrewsView.swift            班组页（合并头部控制卡、本周/整月矩阵、今天谁上班、换班找人）
-│   ├── RulesView.swift            规律页（预设、循环编辑、班次时间）
+│   ├── CalendarView.swift         班表页（动态光晕 Hero 卡 + 滑动切月 + 节假日/农历 + 长图分享）
+│   ├── CrewsView.swift            班组页（合并头部控制卡、矩阵、同休查询、换班找人、换班账本）
+│   ├── RulesView.swift            规律页（预设、循环编辑、班次时间与 24h 第二闹钟）
 │   ├── AlarmsView.swift           闹钟页（动态光晕总开关、常驻天气卡、睡眠建议、20秒测试、列表）
 │   ├── QuickStartView.swift       快速排班向导
-│   ├── DayDetailView.swift        单日详情（4×2 班次网格、请假/调休/加班标记）
+│   ├── DayDetailView.swift        单日详情（4×2 班次网格、节假日徽标、标记与备注）
 │   ├── SettingsView.swift         精简 6 栏设置（排班/闹钟/偏好/日历/签名与续签/备份与重置）
 │   ├── ShiftStopIntent.swift      闹钟停止时启动实时活动的 AppIntent
 │   ├── PlanTransfer.swift         排班导入/导出（JSON）
@@ -172,7 +178,7 @@ ShiftAlarm/
 │   ├── AppGroup.swift                     动态解析真实生效的 App Group（主 App 与 Widget 共用）
 │   └── ShiftActivityAttributes.swift      主 App 与 Widget 共享的活动属性
 ├── Widget/ShiftAlarmWidget.swift          锁屏卡片 + 灵动岛（Live Activity）
-├── Widget/HomeWidget.swift                桌面小组件（StaticConfiguration + 光晕设计）
+├── Widget/HomeWidget.swift                桌面小组件（小/中5天/大7天，StaticConfiguration）
 ├── ShiftAlarm.entitlements                App Group（com.apple.security.application-groups）
 ├── Widget/ShiftAlarmWidget.entitlements   Widget 的 App Group
 └── Sounds/                        （空；自定义音色已移除）
@@ -248,6 +254,7 @@ xcodegen generate
 | v1.23 | 中文城市搜索补 OSM Nominatim（Open-Meteo 搜不到「余杭」等区县） |
 | v1.24 | 修「闹钟不响」：同步时用系统实际闹钟列表校准 booked，重装后自动补排 |
 | v1.25 | 兼容 iOS 17+（AlarmKit 弱链接 + 通知回退、毛玻璃回退）；小组件改 `StaticConfiguration` + 动态 `AppGroup`；设置菜单精简为 6 栏；天气常驻可刷新卡片并修定位阻塞；修复 6 项逻辑/统计 Bug；全套「Warm Horology & Calm Precision」UI 视觉改版 |
+| v1.26 | 新增 7 项实用功能与真机修复：离线中国法定节假日/农历与近期节假日卡；同休查询（周末双休/其他班组）；一键导出本月班表 3× PNG 长图（修复 `LazyVGrid` 与 `.sheet` 空图问题）；独立换班账本（支持姓名/班组与「我欠对方/对方欠我/互相对调」方向）+ 单日简短备注；小组件升级中号 5 天条与新增大号 7 天一览；月历左右滑动切月；班次时长支持 1–24 小时与全 24 小时第二闹钟（夜班晚间闹钟落在前一天晚上） |
 
 ---
 

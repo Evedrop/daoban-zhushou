@@ -347,24 +347,16 @@ struct ShiftSettingsView: View {
             ForEach(editable) { kind in
                 Section {
                     DatePicker("开始时间", selection: startBinding(kind), displayedComponents: .hourAndMinute)
-                    Stepper(value: hoursBinding(kind), in: 4...12) {
+                    Stepper(value: hoursBinding(kind), in: 1...24) {
                         Text("时长 \(store.plan.shiftDef(kind).hours) 小时")
                     }
                     Stepper(value: leadBinding(kind), in: 0...120, step: 5) {
                         Text("提前 \(store.plan.shiftDef(kind).leadMinutes) 分钟")
                     }
                     Toggle("为该班次响铃", isOn: alarmBinding(kind))
-                    Toggle("午休后加一个闹钟", isOn: secondAlarmBinding(kind))
-                    if let second = SecondAlarmConfig.minute(for: kind) {
-                        Stepper(value: secondStepBinding(kind), in: 13 * 60...14 * 60, step: 5) {
-                            HStack {
-                                Text("第二个闹钟")
-                                Spacer()
-                                Text(CalendarX.timeLabel(second))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                    Toggle("增加第二个闹钟（出门 / 午休）", isOn: secondAlarmBinding(kind))
+                    if SecondAlarmConfig.minute(for: kind) != nil {
+                        DatePicker("第二个闹钟", selection: secondDateBinding(kind), displayedComponents: .hourAndMinute)
                     }
                 } header: {
                     HStack(spacing: 6) {
@@ -374,7 +366,7 @@ struct ShiftSettingsView: View {
                         Text(store.plan.shiftDef(kind).name)
                     }
                 } footer: {
-                    Text("闹钟时间 = 开始时间 − 提前量；夜班 00:00 会落到前一天晚上。")
+                    Text("闹钟时间 = 开始时间 − 提前量；夜班 00:00（及晚间第二闹钟）会自动落在前一天晚上。")
                 }
             }
         }
@@ -386,17 +378,32 @@ struct ShiftSettingsView: View {
         Binding(
             get: { SecondAlarmConfig.minute(for: kind) != nil },
             set: { on in
-                SecondAlarmConfig.set(on ? (13 * 60 + 30) : nil, for: kind)
+                if on {
+                    let def = store.plan.shiftDef(kind)
+                    let fallback = kind == .study
+                        ? (13 * 60 + 30)
+                        : ((def.startMinute - max(0, def.leadMinutes - 15) + 1440) % 1440)
+                    SecondAlarmConfig.set(fallback, for: kind)
+                } else {
+                    SecondAlarmConfig.set(nil, for: kind)
+                }
                 resync()
             }
         )
     }
 
-    private func secondStepBinding(_ kind: ShiftKind) -> Binding<Int> {
+    private func secondDateBinding(_ kind: ShiftKind) -> Binding<Date> {
         Binding(
-            get: { SecondAlarmConfig.minute(for: kind) ?? (13 * 60 + 30) },
-            set: { value in
-                SecondAlarmConfig.set(min(max(value, 13 * 60), 14 * 60), for: kind)
+            get: {
+                let minute = SecondAlarmConfig.minute(for: kind) ?? (13 * 60 + 30)
+                return CalendarX.cal.date(
+                    byAdding: .minute,
+                    value: minute,
+                    to: CalendarX.startOfDay(Date())
+                ) ?? Date()
+            },
+            set: { newValue in
+                SecondAlarmConfig.set(CalendarX.minuteOfDay(newValue), for: kind)
                 resync()
             }
         )
