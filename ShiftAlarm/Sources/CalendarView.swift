@@ -11,6 +11,8 @@ struct MonthCell: Identifiable {
 struct CalendarTab: View {
     @EnvironmentObject private var store: PlanStore
     @ObservedObject private var service = AlarmService.shared
+    @ObservedObject private var marks = DayMarksStore.shared
+    @ObservedObject private var weather = WeatherService.shared
     @State private var month = CalendarX.startOfMonth(Date())
     @State private var route: SheetRoute?
 
@@ -33,7 +35,7 @@ struct CalendarTab: View {
 
     /// 总开关关掉时也要显示「下一个该响的时间」，否则卡片只会写「已关闭」，看不出排的什么
     private var nextAlarm: PlannedAlarm? {
-        plan.upcomingAlarms(from: Date(), days: 1, honorMaster: false).first
+        plan.effectiveUpcomingAlarms(from: Date(), days: 30, honorMaster: false, weatherAdvance: weather.advanceMinutes).first
     }
 
     private var authText: String {
@@ -92,40 +94,55 @@ struct CalendarTab: View {
     // MARK: 月历卡片
 
     private var monthCard: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(spacing: 12) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(CalendarX.monthTitle(month))
-                    .font(.app(17, weight: .semibold))
+                    .font(.app(18, weight: .bold))
                 Text(plan.patternName)
-                    .font(.app(13))
+                    .font(.app(11.5, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.restGray))
                 Spacer()
-                Button { month = CalendarX.addMonths(month, -1) } label: {
+                Button {
+                    Haptics.selection()
+                    month = CalendarX.addMonths(month, -1)
+                } label: {
                     Image(systemName: "chevron.left")
-                        .font(.app(13, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .font(.app(12.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.restGray))
                 }
                 .buttonStyle(.plain)
-                Button { month = CalendarX.addMonths(month, 1) } label: {
+                Button {
+                    Haptics.selection()
+                    month = CalendarX.addMonths(month, 1)
+                } label: {
                     Image(systemName: "chevron.right")
-                        .font(.app(13, weight: .semibold))
-                        .frame(width: 28, height: 28)
+                        .font(.app(12.5, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.restGray))
                 }
                 .buttonStyle(.plain)
             }
 
             HStack(spacing: 0) {
-                ForEach(CalendarX.weekShort, id: \.self) { symbol in
+                ForEach(Array(CalendarX.weekShort.enumerated()), id: \.offset) { idx, symbol in
                     Text(symbol)
-                        .font(.app(13, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.app(12, weight: .semibold))
+                        .foregroundStyle(idx >= 5 ? Color.brand.opacity(0.8) : Color.secondary)
                         .frame(maxWidth: .infinity)
                 }
             }
 
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(cells) { cell in
+                    let iso = CalendarX.isoKey(cell.date)
                     Button {
+                        Haptics.selection()
                         route = .day(cell.date)
                     } label: {
                         DayCellView(
@@ -133,7 +150,9 @@ struct CalendarTab: View {
                             def: plan.shiftDef(plan.shift(on: cell.date)),
                             inMonth: cell.inMonth,
                             isToday: CalendarX.startOfDay(cell.date) == today,
-                            overridden: plan.isOverridden(cell.date)
+                            overridden: plan.isOverridden(cell.date),
+                            isLeaveOrComp: DayMarks.isOff(iso),
+                            hasOvertime: DayMarks.overtimeMinutes(iso) > 0
                         )
                     }
                     .buttonStyle(.plain)
@@ -174,9 +193,17 @@ struct CalendarTab: View {
     }
 
     private var workHours: Int {
-        counts.reduce(0) { partial, item in
-            partial + plan.shiftDef(item.key).hours * item.value
+        var totalMinutes = 0
+        for cell in cells where cell.inMonth {
+            let iso = CalendarX.isoKey(cell.date)
+            if DayMarks.isOff(iso) { continue }
+            let kind = plan.shift(on: cell.date)
+            let def = plan.shiftDef(kind)
+            if !def.isRest {
+                totalMinutes += def.hours * 60 + DayMarks.overtimeMinutes(iso)
+            }
         }
+        return Int((Double(totalMinutes) / 60.0).rounded())
     }
 
 
@@ -203,21 +230,49 @@ struct CalendarTab: View {
     }
 
     private var summaryCard: some View {
-        VStack(spacing: 12) {
+        let totalDays = max(1, cells.filter(\.inMonth).count)
+        let activeKinds = plan.kindsInPattern.filter { (counts[$0] ?? 0) > 0 }
+        return VStack(spacing: 14) {
+            // 比例分布色条
+            GeometryReader { geo in
+                let gap: CGFloat = 2.5
+                let usable = max(0, geo.size.width - gap * CGFloat(max(0, activeKinds.count - 1)))
+                HStack(spacing: gap) {
+                    ForEach(activeKinds) { kind in
+                        let c = counts[kind] ?? 0
+                        let def = plan.shiftDef(kind)
+                        let w = max(6, usable * CGFloat(c) / CGFloat(totalDays))
+                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                            .fill(def.isRest ? Color.restGray : Color(hex: def.colorHex))
+                            .frame(width: w, height: 7)
+                    }
+                }
+            }
+            .frame(height: 7)
+
             HStack(spacing: 6) {
                 ForEach(plan.kindsInPattern) { kind in
                     StatItem(def: plan.shiftDef(kind), count: counts[kind] ?? 0)
                 }
             }
+
+            Divider()
+
             HStack {
                 Text("出勤 \(workDays) 天 · 休息 \(counts[.rest] ?? 0) 天"
                      + (monthLeaveDays > 0 ? " · 请假 \(monthLeaveDays) 天" : "")
                      + (monthOvertimeDays > 0 ? " · 加班 \(monthOvertimeDays) 天" : ""))
+                    .font(.app(12.5))
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Text("约 \(workHours) 小时")
+                    .font(.app(12, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.restGray))
             }
-            .font(.app(13))
-            .foregroundStyle(.secondary)
         }
         .card()
     }
@@ -230,8 +285,9 @@ struct DayCellView: View {
     let def: ShiftDef
     let inMonth: Bool
     let isToday: Bool
-
     var overridden: Bool = false
+    var isLeaveOrComp: Bool = false
+    var hasOvertime: Bool = false
 
     private var dayNumber: Int {
         CalendarX.cal.component(.day, from: date)
@@ -240,18 +296,36 @@ struct DayCellView: View {
     var body: some View {
         VStack(spacing: 4) {
             Text("\(dayNumber)")
-                .font(.app(17, weight: isToday ? .bold : .medium))
-                .foregroundStyle(isToday ? Color.white : (inMonth ? Color.primary : Color.secondary.opacity(0.5)))
-                .frame(width: 32, height: 32)
+                .font(.app(16, weight: isToday ? .bold : .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(isToday ? Color.white : (inMonth ? Color.primary : Color.secondary.opacity(0.45)))
+                .frame(width: 30, height: 30)
                 .background {
-                    if isToday { Circle().fill(Color.brand) }
+                    if isToday {
+                        Circle()
+                            .fill(Color.brand)
+                            .shadow(color: Color.brand.opacity(0.35), radius: 5, y: 2)
+                    }
                 }
 
-            ShiftTag(def: def, overridden: overridden, scale: 1.15)
+            ShiftTag(def: def,
+                     overridden: overridden,
+                     scale: 1.08,
+                     style: isToday ? .solid : .soft)
+                .opacity(isLeaveOrComp ? 0.45 : 1)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 60)
-        .opacity(inMonth ? 1 : 0.55)
+        .overlay(alignment: .topTrailing) {
+            if hasOvertime || isLeaveOrComp {
+                Circle()
+                    .fill(hasOvertime ? Color.brand : Color.secondary.opacity(0.7))
+                    .frame(width: 5.5, height: 5.5)
+                    .padding(.top, 5)
+                    .padding(.trailing, 7)
+            }
+        }
+        .opacity(inMonth ? 1 : 0.42)
         .contentShape(Rectangle())
     }
 }

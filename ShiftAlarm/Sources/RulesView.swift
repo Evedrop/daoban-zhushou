@@ -38,21 +38,27 @@ struct RulesTab: View {
 
     private var quickStartCard: some View {
         Button {
+            Haptics.light()
             showQuickStart = true
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "wand.and.stars")
-                    .font(.app(18, weight: .semibold))
-                    .foregroundStyle(Color.brand)
+                    .font(.app(17, weight: .semibold))
+                    .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(Color.brand.opacity(0.12)))
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(LinearGradient(colors: [Color.brand, Color(hex: "#FFB340")],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
+                    )
+                    .shadow(color: Color.brand.opacity(0.3), radius: 6, y: 3)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("快速排班")
-                        .font(.app(15, weight: .semibold))
+                        .font(.app(15.5, weight: .semibold))
                         .foregroundStyle(Color.primary)
                     Text("点一天 → 选那天的班 → 后面自动往下排")
-                        .font(.app(13))
+                        .font(.app(12.5))
                         .foregroundStyle(.secondary)
                 }
 
@@ -62,7 +68,7 @@ struct RulesTab: View {
                     .font(.app(13, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
-            .card()
+            .card(padding: 14)
         }
         .buttonStyle(.plain)
     }
@@ -70,42 +76,65 @@ struct RulesTab: View {
     // MARK: 当前规律
 
     private var patternCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+        let workCount = plan.pattern.filter { !$0.isRest }.count
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
                 Text(plan.patternName)
                     .font(.app(18, weight: .bold))
                 Spacer()
                 Text("\(plan.pattern.count) 天一轮")
-                    .font(.app(13))
-                    .foregroundStyle(.secondary)
+                    .font(.app(11.5, weight: .semibold))
+                    .foregroundStyle(Color.brand)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.brand.opacity(0.14)))
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
+                HStack(spacing: 6) {
                     ForEach(Array(plan.pattern.indices), id: \.self) { index in
-                        ShiftTag(def: plan.shiftDef(plan.pattern[index]))
+                        VStack(spacing: 4) {
+                            Text("\(index + 1)")
+                                .font(.app(10, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            ShiftTag(def: plan.shiftDef(plan.pattern[index]), scale: 1.05)
+                        }
                     }
                 }
+                .padding(.vertical, 2)
             }
 
-            HStack {
-                Text("起始日")
-                    .foregroundStyle(.secondary)
-                Text("\(CalendarX.md(plan.anchor)) \(CalendarX.week(plan.anchor))")
-                    .fontWeight(.semibold)
-                Spacer()
-                Text("出勤 \(plan.pattern.filter { !$0.isRest }.count) / \(plan.pattern.count) 天")
-            }
-            .font(.app(13))
+            Divider()
 
-            if plan.crews > 1 {
-                HStack {
-                    Text("\(plan.crews) 个班组 · 错开 \(plan.crewStride) 天")
-                        .font(.app(13))
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Text("起始")
                         .foregroundStyle(.secondary)
-                    Spacer()
+                    Text("\(CalendarX.md(plan.anchor))")
+                        .fontWeight(.semibold)
                 }
-                .padding(.top, 2)
+                .font(.app(12))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.restGray))
+
+                Text("出勤 \(workCount)/\(plan.pattern.count) 天")
+                    .font(.app(12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.restGray))
+
+                if plan.crews > 1 {
+                    Text("\(plan.crews) 班组 · 错开 \(plan.crewStride) 天")
+                        .font(.app(12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.restGray))
+                }
+                Spacer()
             }
         }
         .card()
@@ -246,40 +275,50 @@ struct PresetCard: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 4) {
                     Text(preset.name)
-                        .font(.app(14, weight: .semibold))
-                    if preset.crews > 1 {
-                        Text("\(preset.crews) 班组")
-                            .font(.app(13, weight: .bold))
-                            .foregroundStyle(selected ? Color.brand : Color.secondary)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .controlGlass(in: Capsule())
+                        .font(.app(13.5, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 2)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.app(14))
+                            .foregroundStyle(Color.brand)
+                    } else if preset.crews > 1 {
+                        Text("\(preset.crews)组")
+                            .font(.app(10.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Color.restGray))
                     }
                 }
 
                 HStack(spacing: 2.5) {
                     ForEach(Array(preset.pattern.indices), id: \.self) { index in
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
                             .fill(preset.pattern[index].isRest
                                   ? Color.restGray
                                   : Color(hex: plan.shiftDef(preset.pattern[index]).colorHex))
-                            .frame(height: 6)
+                            .frame(height: 7)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(11)
+            .padding(12)
             .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(selected ? Color.brand.opacity(0.10) : Color.cardBackground)
+                shape.fill(selected ? Color.brand.opacity(0.08) : Color.cardBackground)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(selected ? Color.brand : Color.clear, lineWidth: 1.5)
+                shape.strokeBorder(selected ? Color.brand : Color.cardBorder,
+                                   lineWidth: selected ? 1.5 : 0.75)
             }
         }
         .buttonStyle(.plain)

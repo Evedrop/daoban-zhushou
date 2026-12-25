@@ -19,17 +19,28 @@ struct ControlGlass<S: Shape>: ViewModifier {
             content.background {
                 shape.fill(tint ?? Color.cardBackground)
             }
-        } else if let tint {
-            content.background {
-                shape.fill(Color.clear)
-                    .glassEffect(.regular.tint(tint), in: shape)
-                    .allowsHitTesting(false)
+        } else if #available(iOS 26.0, *) {
+            if let tint {
+                content.background {
+                    shape.fill(Color.clear)
+                        .glassEffect(.regular.tint(tint), in: shape)
+                        .allowsHitTesting(false)
+                }
+            } else {
+                content.background {
+                    shape.fill(Color.clear)
+                        .glassEffect(.regular, in: shape)
+                        .allowsHitTesting(false)
+                }
             }
         } else {
+            // iOS 17–25 没有液态玻璃：退回系统毛玻璃材质
             content.background {
-                shape.fill(Color.clear)
-                    .glassEffect(.regular, in: shape)
-                    .allowsHitTesting(false)
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    if let tint { shape.fill(tint.opacity(0.35)) }
+                }
+                .allowsHitTesting(false)
             }
         }
     }
@@ -54,11 +65,19 @@ struct PrimaryGlassBackground: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if reduceTransparency || contrast == .increased {
             content.background { shape.fill(Color.brand) }
-        } else {
+        } else if #available(iOS 26.0, *) {
             content.background {
                 shape.fill(Color.clear)
                     .glassEffect(.regular.tint(Color.brand), in: shape)
                     .allowsHitTesting(false)
+            }
+        } else {
+            content.background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(Color.brand.opacity(0.85))
+                }
+                .allowsHitTesting(false)
             }
         }
     }

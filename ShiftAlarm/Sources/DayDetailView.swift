@@ -17,6 +17,7 @@ struct DayDetailView: View {
     private var def: ShiftDef { plan.shiftDef(kind) }
     private var alarm: Date? { plan.alarmDate(on: current) }
     private var overridden: Bool { plan.isOverridden(current) }
+    private var isMarkedOff: Bool { DayMarks.isOff(CalendarX.isoKey(current)) }
 
     private var subtitle: String {
         let crew = plan.crews > 1 ? "\(plan.crewName(plan.myCrew)) · " : ""
@@ -31,15 +32,41 @@ struct DayDetailView: View {
                     VStack(spacing: 16) {
                         dateHeader
 
-                        Picker("班次", selection: Binding(
-                            get: { store.plan.shift(on: current) },
-                            set: { store.setOverride(current, kind: $0) }
-                        )) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                             ForEach(ShiftKind.allCases) { item in
-                                Text(store.plan.shiftDef(item).short).tag(item)
+                                let itemDef = store.plan.shiftDef(item)
+                                let selected = store.plan.shift(on: current) == item
+                                let c = Color(hex: itemDef.colorHex)
+                                Button {
+                                    Haptics.selection()
+                                    store.setOverride(current, kind: item)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(selected && !itemDef.isRest ? Color.white : (itemDef.isRest ? Color.secondary.opacity(0.6) : c))
+                                            .frame(width: 6, height: 6)
+                                        Text(itemDef.name)
+                                            .font(.app(12.5, weight: .semibold))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                    }
+                                    .foregroundStyle(selected ? (itemDef.isRest ? Color.primary : Color.white) : (itemDef.isRest ? Color.secondary : c))
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 42)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(selected ? (itemDef.isRest ? Color.restGray : c) : (itemDef.isRest ? Color.restGray : c.opacity(0.13)))
+                                    }
+                                    .overlay {
+                                        if selected && itemDef.isRest {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1.2)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .pickerStyle(.segmented)
 
                         detailCard
                         alarmCard
@@ -156,10 +183,10 @@ struct DayDetailView: View {
                 set: { _ in store.toggleAlarm(current) }
             ))
             .labelsHidden()
-            .disabled(def.isRest || !plan.masterOn)
+            .disabled(def.isRest || !plan.masterOn || isMarkedOff)
         }
         .card()
-        .opacity(def.isRest || !plan.masterOn ? 0.55 : 1)
+        .opacity(def.isRest || !plan.masterOn || isMarkedOff ? 0.55 : 1)
     }
 
     private var marksCard: some View {
@@ -213,6 +240,7 @@ struct DayDetailView: View {
 
     private var alarmHint: String {
         if def.isRest { return "休息日不设闹钟" }
+        if isMarkedOff { return "已标记请假/调休，当天闹钟已跳过" }
         if !plan.masterOn { return "总开关已关闭" }
         return alarm == nil ? "已关闭" : "会覆盖静音，全屏响铃"
     }

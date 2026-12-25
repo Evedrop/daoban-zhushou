@@ -3,15 +3,15 @@ name: ShiftAlarm
 options:
   bundleIdPrefix: com.example
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "17.0"
   createIntermediateGroups: true
   groupSortPosition: top
 
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.24"
-    CURRENT_PROJECT_VERSION: "37"
+    MARKETING_VERSION: "1.25"
+    CURRENT_PROJECT_VERSION: "38"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -21,7 +21,7 @@ targets:
   ShiftAlarm:
     type: application
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "17.0"
     sources:
       - path: Sources
       - path: Shared
@@ -44,8 +44,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: 倒班助手
-        CFBundleShortVersionString: "1.24"
-        CFBundleVersion: "37"
+        CFBundleShortVersionString: "1.25"
+        CFBundleVersion: "38"
         UILaunchScreen: {}
         UIUserInterfaceStyle: Automatic
         UIRequiresFullScreen: true
@@ -61,12 +61,13 @@ targets:
         NSCalendarsWriteOnlyAccessUsageDescription: 班表闹钟会把未来 30 天的班次写进你选的那个日历，方便你在日历里查看。
         NSCalendarsFullAccessUsageDescription: 班表闹钟需要读取你选的日历，才能只清理自己写过的班次、不碰你手工建的事件。
         NSCalendarsUsageDescription: 班表闹钟需要日历权限来写入班次。
+        AppGroupId: group.com.example.ShiftAlarm
 
   # ── Widget 扩展：锁屏卡片 + 灵动岛 ──────────────────────
   ShiftAlarmWidget:
     type: app-extension
     platform: iOS
-    deploymentTarget: "26.0"
+    deploymentTarget: "17.0"
     sources:
       - path: Widget
       - path: Shared
@@ -84,6 +85,7 @@ targets:
         CFBundleDisplayName: 倒班助手
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        AppGroupId: group.com.example.ShiftAlarm
 
 schemes:
   ShiftAlarm:

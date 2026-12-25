@@ -204,9 +204,18 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     @Published private(set) var advanceMinutes = 0
     /// 给界面显示的一句话：雨雪天，已提前 10 分钟，带伞防滑
     @Published private(set) var note: String?
+    /// 简短天气摘要：晴 4°~12°
+    @Published private(set) var summary: String?
+    @Published private(set) var weatherSymbol: String = "cloud.sun.fill"
+    @Published private(set) var lastError: String?
+    @Published private(set) var isLoading = false
     @Published private(set) var updatedAt: Date?
     /// 实际用到的城市（自动定位时是定位结果，手动时是选的城市）
     @Published private(set) var resolvedCityName: String?
+
+    var displayCityName: String {
+        resolvedCityName ?? (autoLocate ? "定位中" : city.name)
+    }
 
     /// 是否自动定位（定位失败自动回退到手动城市）
     @Published var autoLocate: Bool {
@@ -224,6 +233,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private let manager = CLLocationManager()
     private var task: Task<Void, Never>?
+    private var locationTimeoutTask: Task<Void, Never>?
 
     private override init() {
         let auto = UserDefaults.standard.object(forKey: Keys.autoLocate) as? Bool ?? true
@@ -240,15 +250,34 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     func refresh() {
         task?.cancel()
+        locationTimeoutTask?.cancel()
         guard autoLocate else {
             fetch(city: city, name: city.name)
             return
         }
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
+            isLoading = true
             manager.requestLocation()
+            locationTimeoutTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    self.fetch(city: self.city, name: self.city.name)
+                }
+            }
         case .notDetermined:
+            isLoading = true
             manager.requestWhenInUseAuthorization()
+            locationTimeoutTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    guard let self else { return }
+                    self.fetch(city: self.city, name: self.city.name)
+                }
+            }
         default:
             // 被拒绝 / 受限：回退手动城市
             fetch(city: city, name: city.name)
@@ -260,6 +289,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         Task { @MainActor [weak self] in
+            self?.locationTimeoutTask?.cancel()
             self?.resolve(location)
         }
     }
@@ -267,6 +297,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            self.locationTimeoutTask?.cancel()
             self.fetch(city: self.city, name: self.city.name)   // 定位失败 → 回退手动城市
         }
     }
@@ -277,8 +308,19 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
             guard let self else { return }
             switch status {
             case .authorizedWhenInUse, .authorizedAlways:
+                self.locationTimeoutTask?.cancel()
+                self.isLoading = true
                 manager.requestLocation()
+                self.locationTimeoutTask = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard let self else { return }
+                        self.fetch(city: self.city, name: self.city.name)
+                    }
+                }
             case .denied, .restricted:
+                self.locationTimeoutTask?.cancel()
                 self.fetch(city: self.city, name: self.city.name)
             default:
                 break
@@ -290,13 +332,16 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         let located = WeatherCity(name: "当前位置",
                                   latitude: location.coordinate.latitude,
                                   longitude: location.coordinate.longitude)
+        // 不等反地理编码回调，立刻拉取天气（避免 CLGeocoder 卡住导致天气不更新）
+        fetch(city: located, name: resolvedCityName ?? "当前位置")
+
         let geocoder = CLGeocoder()
         geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
             let name = placemarks?.first?.locality
                 ?? placemarks?.first?.administrativeArea
-                ?? "当前位置"
+            guard let name, !name.isEmpty else { return }
             Task { @MainActor [weak self] in
-                self?.fetch(city: located, name: name)
+                self?.resolvedCityName = name
             }
         }
     }
@@ -309,6 +354,9 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     private func request(city: WeatherCity, name: String) async {
+        isLoading = true
+        defer { isLoading = false }
+
         var comps = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         comps?.queryItems = [
             URLQueryItem(name: "latitude", value: "\(city.latitude)"),
@@ -322,13 +370,21 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = 12
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw URLError(.badServerResponse)
+            }
             let decoded = try JSONDecoder().decode(Response.self, from: data)
-            resolvedCityName = name
+            if name != "当前位置" || resolvedCityName == nil {
+                resolvedCityName = name
+            }
+            lastError = nil
             apply(decoded)
             updatedAt = Date()
+        } catch is CancellationError {
+            // 被新请求取消，忽略
         } catch {
-            // 天气拿不到：保持上一次状态（首次就是无预警），闹钟按原时间排
+            lastError = "天气获取失败，点此重试"
         }
     }
 
@@ -344,6 +400,11 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         var snowPicked = false
         var windPicked = false
         var icePicked = false
+        var fogPicked = false
+        var overcastPicked = false
+        var cloudyPicked = false
+        var minTemp: Double?
+        var maxTemp: Double?
 
         let hourly = response.hourly
         let count = min(hourly.time.count, hourly.weather_code.count)
@@ -358,10 +419,49 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                 ? (hourly.precipitation_probability[index] ?? 0) : 0
             let wind = index < hourly.wind_speed_10m.count ? hourly.wind_speed_10m[index] : 0
 
+            minTemp = min(minTemp ?? temp, temp)
+            maxTemp = max(maxTemp ?? temp, temp)
+
             if (71...77).contains(code) || (85...86).contains(code) { snowPicked = true }
             if (51...67).contains(code) || (80...82).contains(code) || (95...99).contains(code) { rainPicked = true }
+            if code == 45 || code == 48 { fogPicked = true }
+            if code == 3 { overcastPicked = true }
+            if code == 1 || code == 2 { cloudyPicked = true }
             if wind >= 39 { windPicked = true }                       // ≈ 6 级风
             if temp <= 0 && chance >= 40 { icePicked = true }
+        }
+
+        let cond: String
+        if snowPicked {
+            cond = "降雪"
+            weatherSymbol = "cloud.snow.fill"
+        } else if rainPicked {
+            cond = "有雨"
+            weatherSymbol = "cloud.rain.fill"
+        } else if icePicked {
+            cond = "低温结冰"
+            weatherSymbol = "thermometer.snowflake"
+        } else if windPicked {
+            cond = "大风"
+            weatherSymbol = "wind"
+        } else if fogPicked {
+            cond = "有雾"
+            weatherSymbol = "cloud.fog.fill"
+        } else if overcastPicked {
+            cond = "阴"
+            weatherSymbol = "cloud.fill"
+        } else if cloudyPicked {
+            cond = "多云"
+            weatherSymbol = "cloud.sun.fill"
+        } else {
+            cond = "晴"
+            weatherSymbol = "sun.max.fill"
+        }
+
+        if let lo = minTemp, let hi = maxTemp {
+            summary = "\(cond) \(Int(lo.rounded()))°~\(Int(hi.rounded()))°"
+        } else {
+            summary = cond
         }
 
         if snowPicked || rainPicked || icePicked {

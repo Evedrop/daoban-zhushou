@@ -64,8 +64,7 @@ struct CrewsTab: View {
             ScrollView {
                 VStack(spacing: 16) {
                     if plan.crews > 1 {
-                        controlsCard
-                        weekCard
+                        headerControlCard
                         if monthMode {
                             monthMatrixCard
                         } else {
@@ -76,8 +75,8 @@ struct CrewsTab: View {
                         }
                         todayRosterCard
                         swapCard
-                        Text("五班三倒：10 天一轮，每班 2 早 · 2 中 · 2 夜 · 1 学 · 3 休；5 个班组错开 2 天，每天恰好 3 个班顶岗。")
-                            .font(.caption)
+                        Text(dynamicFooter)
+                            .font(.app(12))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 4)
                     } else {
@@ -189,36 +188,104 @@ struct CrewsTab: View {
         .card()
     }
 
-    // MARK: 顶部开关
+    private var dynamicFooter: String {
+        let workDays = plan.pattern.filter { !$0.isRest }.count
+        let restDays = plan.pattern.count - workDays
+        if plan.crewStride > 0 {
+            return "\(plan.patternName)：\(plan.pattern.count) 天一轮（工作 \(workDays) · 休息 \(restDays)），\(plan.crews) 个班组错开 \(plan.crewStride) 天。"
+        }
+        return "\(plan.patternName)：\(plan.pattern.count) 天一轮（工作 \(workDays) · 休息 \(restDays)）。"
+    }
 
-    private var controlsCard: some View {
+    // MARK: 合并头部控制卡（本周/整月 + 翻页 + 隐藏我的班组）
+
+    private var headerControlCard: some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
-                ForEach([false, true], id: \.self) { isMonth in
+                HStack(spacing: 2) {
+                    ForEach([false, true], id: \.self) { isMonth in
+                        Button {
+                            if monthMode != isMonth {
+                                Haptics.selection()
+                                withAnimation(.snappy(duration: 0.2)) { monthMode = isMonth }
+                            }
+                        } label: {
+                            Text(isMonth ? "整月" : "本周")
+                                .font(.app(12.5, weight: .semibold))
+                                .padding(.horizontal, 14)
+                                .frame(height: 30)
+                                .background {
+                                    if monthMode == isMonth {
+                                        Capsule().fill(Color.brand)
+                                    }
+                                }
+                                .foregroundStyle(monthMode == isMonth ? Color.white : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(3)
+                .background(Capsule().fill(Color.restGray))
+
+                Spacer()
+
+                HStack(spacing: 4) {
                     Button {
-                        monthMode = isMonth
+                        Haptics.selection()
+                        shiftPage(by: -1)
                     } label: {
-                        Text(isMonth ? "整月" : "本周")
-                            .font(.app(13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(monthMode == isMonth ? Color.brand : Color.restGray))
-                            .foregroundStyle(monthMode == isMonth ? Color.white : Color.secondary)
+                        Image(systemName: "chevron.left")
+                            .font(.app(12, weight: .bold))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.restGray))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button(nowLabel) {
+                        Haptics.selection()
+                        resetToNow()
+                    }
+                    .font(.app(12, weight: .semibold))
+                    .foregroundStyle((monthMode ? isCurrentMonth : isCurrentWeek) ? Color.secondary : Color.brand)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Color.restGray))
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.selection()
+                        shiftPage(by: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.app(12, weight: .bold))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.restGray))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Toggle("隐藏我的班组", isOn: $hideMine)
-                .font(.app(13))
+
+            Divider()
+
+            HStack {
+                Text(monthMode
+                     ? CalendarX.monthTitle(monthCursor)
+                     : "\(CalendarX.md(weekStart)) – \(CalendarX.md(CalendarX.addDays(weekStart, 6)))")
+                    .font(.app(13.5, weight: .semibold))
+                Spacer()
+                Toggle("隐藏我的班组", isOn: $hideMine)
+                    .font(.app(12.5))
+                    .fixedSize()
+                    .tint(Color.brand)
+            }
         }
-        .card(padding: 16)
+        .card(padding: 14)
     }
 
     // MARK: 整月矩阵（三块，每块十天）
 
     private var monthMatrixCard: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 12) {
             ForEach(monthBlocks) { block in
                 VStack(spacing: 6) {
                     HStack {
@@ -226,112 +293,108 @@ struct CrewsTab: View {
                             .font(.app(13, weight: .semibold))
                         Spacer()
                         Text("\(block.end - block.start + 1) 天")
-                            .font(.app(13))
+                            .font(.app(11.5))
                             .foregroundStyle(.secondary)
                     }
                     HStack(spacing: 3) {
-                        Color.clear.frame(width: 40, height: 24)
+                        Color.clear.frame(width: 40, height: 22)
                         ForEach(block.days, id: \.self) { day in
+                            let isT = CalendarX.startOfDay(day) == today
                             Text("\(CalendarX.cal.component(.day, from: day))")
-                                .font(.app(13, weight: .semibold))
-                                .foregroundStyle(CalendarX.startOfDay(day) == today ? Color.brand : Color.secondary)
+                                .font(.app(11.5, weight: isT ? .bold : .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(isT ? Color.brand : Color.secondary)
                                 .frame(maxWidth: .infinity)
                         }
                     }
                     ForEach((0..<plan.crews).filter { !(hideMine && $0 == plan.myCrew) }, id: \.self) { crew in
+                        let isMine = crew == plan.myCrew
                         HStack(spacing: 3) {
                             Text(plan.crewName(crew))
-                                .font(.app(13, weight: crew == plan.myCrew ? .bold : .semibold))
+                                .font(.app(12, weight: isMine ? .bold : .semibold))
                                 .lineLimit(1)
-                                .foregroundStyle(crew == plan.myCrew ? Color.brand : Color.primary)
+                                .foregroundStyle(isMine ? Color.brand : Color.primary)
                                 .frame(width: 40, alignment: .leading)
                             ForEach(block.days, id: \.self) { day in
                                 let def = plan.shiftDef(plan.shift(on: day, crew: crew))
+                                let isT = CalendarX.startOfDay(day) == today
+                                let c = Color(hex: def.colorHex)
                                 Text(def.short)
-                                    .font(.app(13, weight: .bold))
-                                    .foregroundStyle(def.isRest ? Color.secondary : Color.white)
+                                    .font(.app(11.5, weight: .bold))
+                                    .foregroundStyle(def.isRest ? Color.secondary : (isT ? Color.white : c))
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 26)
-                                    .background(def.isRest ? Color.restGray : Color(hex: def.colorHex))
-                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(def.isRest ? Color.restGray : (isT ? c : c.opacity(0.15)))
+                                    }
+                            }
+                        }
+                        .padding(.vertical, isMine ? 2 : 0)
+                        .background {
+                            if isMine {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.brand.opacity(0.07))
                             }
                         }
                     }
                 }
-                .card(padding: 16)
+                .card(padding: 14)
             }
         }
-    }
-
-    // MARK: 头部（本周 / 整月通用）
-
-    private var weekCard: some View {
-        HStack {
-            Text(monthMode
-                 ? CalendarX.monthTitle(monthCursor)
-                 : "\(CalendarX.md(weekStart)) – \(CalendarX.md(CalendarX.addDays(weekStart, 6)))")
-                .font(.app(14, weight: .semibold))
-            Spacer()
-            Button { shiftPage(by: -1) } label: {
-                Image(systemName: "chevron.left").frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-            Button(nowLabel) { resetToNow() }
-                .font(.app(13, weight: .semibold))
-                .foregroundStyle((monthMode ? isCurrentMonth : isCurrentWeek) ? Color.secondary : Color.primary)
-                .padding(.horizontal, 10)
-                .frame(height: 44)
-                .controlGlass(in: Capsule())
-                .buttonStyle(.plain)
-            Button { shiftPage(by: 1) } label: {
-                Image(systemName: "chevron.right").frame(width: 44, height: 44)
-            }
-            .buttonStyle(.plain)
-        }
-        .card(padding: 16)
     }
 
     // MARK: 班组矩阵
 
     private var matrixCard: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
             HStack(spacing: 3) {
-                Color.clear.frame(width: 42, height: 44)
+                Color.clear.frame(width: 44, height: 38)
                 ForEach(days, id: \.self) { day in
-                    VStack(spacing: 1) {
+                    let isT = CalendarX.startOfDay(day) == today
+                    VStack(spacing: 2) {
                         Text(CalendarX.weekShort[CalendarX.weekdayIndex(day)])
-                            .font(.app(13, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.app(11, weight: .semibold))
+                            .foregroundStyle(isT ? Color.brand : Color.secondary)
                         Text("\(CalendarX.cal.component(.day, from: day))")
-                            .font(.app(13, weight: .semibold))
-                            .foregroundStyle(CalendarX.startOfDay(day) == today ? Color.brand : Color.primary)
+                            .font(.app(13, weight: isT ? .bold : .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(isT ? Color.white : Color.primary)
+                            .frame(width: 24, height: 24)
+                            .background {
+                                if isT { Circle().fill(Color.brand) }
+                            }
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
 
             ForEach((0..<plan.crews).filter { !(hideMine && $0 == plan.myCrew) }, id: \.self) { crew in
+                let isMine = crew == plan.myCrew
                 HStack(spacing: 3) {
                     Button {
+                        Haptics.selection()
                         store.plan.myCrew = crew
                     } label: {
                         Text(plan.crewName(crew))
-                            .font(.app(13, weight: .semibold))
+                            .font(.app(12.5, weight: isMine ? .bold : .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .foregroundStyle(crew == plan.myCrew ? Color.brand : Color.secondary)
-                            .frame(width: 42, height: 44)
-                            .background {
-                                if crew == plan.myCrew {
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .fill(Color.brand.opacity(0.12))
-                                }
-                            }
+                            .foregroundStyle(isMine ? Color.brand : Color.secondary)
+                            .frame(width: 44, height: 42)
                     }
                     .buttonStyle(.plain)
 
                     ForEach(days, id: \.self) { day in
-                        CrewCell(def: plan.shiftDef(plan.shift(on: day, crew: crew)))
+                        CrewCell(def: plan.shiftDef(plan.shift(on: day, crew: crew)),
+                                 isToday: CalendarX.startOfDay(day) == today)
+                    }
+                }
+                .padding(.vertical, 1.5)
+                .background {
+                    if isMine {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(Color.brand.opacity(0.08))
                     }
                 }
             }
@@ -341,20 +404,21 @@ struct CrewsTab: View {
                     HStack(spacing: 3) {
                         Circle()
                             .fill(kind.isRest ? Color.restGray : Color(hex: plan.shiftDef(kind).colorHex))
-                            .frame(width: 6, height: 6)
+                            .frame(width: 5.5, height: 5.5)
                         Text(plan.shiftDef(kind).name)
-                            .font(.app(13))
+                            .font(.app(11.5))
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
                 Text("点班组名切换视角")
-                    .font(.app(13))
+                    .font(.app(11.5))
                     .foregroundStyle(.secondary)
             }
             .padding(.top, 6)
+            .padding(.horizontal, 4)
         }
-        .card(padding: 11)
+        .card(padding: 12)
     }
 
     // MARK: 我的这一周
@@ -421,15 +485,32 @@ struct CrewsTab: View {
 
 struct CrewCell: View {
     let def: ShiftDef
+    var isToday: Bool = false
 
     var body: some View {
+        let color = Color(hex: def.colorHex)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let solid = isToday && !def.isRest
+
         Text(def.short)
             .font(.app(13, weight: .bold))
-            .foregroundStyle(def.isRest ? Color.secondary : Color.white)
+            .foregroundStyle(def.isRest ? Color.secondary : (solid ? Color.white : color))
             .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background(def.isRest ? Color.restGray : Color(hex: def.colorHex))
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .frame(height: 40)
+            .background {
+                if def.isRest {
+                    shape.fill(Color.restGray)
+                } else if solid {
+                    shape.fill(color)
+                } else {
+                    shape.fill(color.opacity(0.15))
+                }
+            }
+            .overlay {
+                if !def.isRest && !solid {
+                    shape.strokeBorder(color.opacity(0.25), lineWidth: 0.5)
+                }
+            }
     }
 }
 

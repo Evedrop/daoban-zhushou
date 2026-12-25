@@ -1,11 +1,11 @@
-# 倒班助手（班表闹钟）· iOS 26 排班 + 系统级闹钟
+# 倒班助手（班表闹钟）· iOS 17+ 排班 + 系统级闹钟
 
-按周期规律自动排班，在每个班次开始前用 **iOS 26 系统闹钟（AlarmKit）** 响铃的排班 App。
+按周期规律自动排班，在每个班次开始前用系统闹钟（**iOS 26+ AlarmKit**，**iOS 17–25 自动回退定时通知**）响铃的排班 App。
 适用范围：五班三倒、四班三倒、做二休二等固定周期的轮班；支持班组轮转、单日改班、换班找人。
 
 | 目录 | 内容 |
 | --- | --- |
-| `ShiftAlarm/` | 原生 iOS 工程（SwiftUI + AlarmKit + ActivityKit + EventKit），**iOS 26.0+** |
+| `ShiftAlarm/` | 原生 iOS 工程（SwiftUI + AlarmKit 弱链接 + ActivityKit + EventKit），**iOS 17.0+** |
 | `prototype/` | 可点击的网页交互原型（单 HTML 文件，任何浏览器直接打开） |
 | `AndroidApp/` | 安卓工程（Kotlin + Compose，三星手机验证过） |
 | `.github/workflows/build-ipa.yml` | GitHub Actions 构建 → 生成未签名 IPA → 自动发布到 Releases |
@@ -45,26 +45,25 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 - **单日调整**：月历点某天 → 改当天班次 / 开关当天闹钟 / 恢复为循环规律
 - **月历**：点日期改班、跨月翻页、月度统计（各班次天数、出勤/休息、工时）
 
-### 2. 系统闹钟（AlarmKit）
+### 2. 系统闹钟（iOS 26+ AlarmKit / iOS 17–25 本地通知回退）
 
 - 未来 **30 天** 的闹钟一次排进系统（每个班次提前 N 分钟响）
-- 静音 / 专注模式下也会响（AlarmKit 系统级闹钟）
-- 改班、改时间、改音色后自动重排
-- **试验闹钟**：20 秒后响一次，用来确认权限和声音是否正常
+- **iOS 26+**：走 AlarmKit 系统级闹钟，静音 / 专注模式下也会响
+- **iOS 17–25**：`AlarmKit` 采用弱链接（启动不会闪退），自动回退为 `UNUserNotificationCenter` 的 `timeSensitive` 本地定时通知（静音/专注模式下可能不响，声音最长 30 秒）
+- 改班、改时间、改天气提前量后自动重排，界面、桌面小组件与系统排程使用同一份计算逻辑
+- **20 秒真机测试**：20 秒后响一次，用来确认当前签名下权限和声音是否正常
 
 ### 3. 实时活动（锁屏卡片 + 灵动岛）
 
 - 班次开始前 3 小时 ~ 下班期间显示：当前班次、开始/结束时间、实时倒计时
 - 卡片由系统自己跳秒（`Text(timerInterval:)`），不依赖 App 刷新
-- 重复打开 App 会**复用已有卡片**，不会堆叠多条；下班自动结束
-- 设置里可以强制「关闭锁屏 / 灵动岛卡片」
+- 重复打开 App 会**复用已有卡片**，不会堆叠多条；下班后自动结束
 
 ### 4. 天气联动（自动定位 / 手动城市，默认杭州）
 
-- 每次同步闹钟时查询 Open-Meteo（免费，无需 key）未来 24 小时天气
-- **自动定位**（CoreLocation + 反向地理编码）；设置里也可以关掉定位，**手动选城市**（内置 40 城，默认杭州）
-- 定位被拒绝 / 失败时自动回退到手动城市
-- 有**雨雪 / 结冰 / 大风**预警时，**次日闹钟自动提前 10 分钟**，并在锁屏卡片、灵动岛和闹钟页显示提示
+- 查询 Open-Meteo（免费，无需 key）未来 24 小时天气；**闹钟页常驻显示天气卡片**（平时显示城市、天气与温度区间，点击或下拉即可刷新；请求失败显示重试提示）
+- **自动定位**（CoreLocation + 并行反向地理编码，不阻塞天气请求，带 8 秒定位 / 10 秒授权超时回退）；设置里也可以关掉定位，**手动选城市**（内置 40 城 + 地理编码搜索，默认杭州）
+- 有**雨雪 / 结冰 / 大风**预警时，**次日闹钟自动提前 10 分钟**，卡片高亮提示，并同步更新排班页、闹钟页、桌面小组件与锁屏卡片
 - 天气接口失败不影响闹钟：照常按原时间排
 
 ### 5. 睡眠建议
@@ -98,14 +97,11 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 
 ### 9. 桌面小组件（小 / 中 / 锁屏）
 
-- 小号、中号桌面组件 + 锁屏 inline / rectangular 组件
-- 显示「今天班次」和「下一个闹钟」，改班后自动刷新
-- 数据通过 **App Group**（`group.com.example.ShiftAlarm`）共享：
-  - App 每次同步排班后调用 `WidgetBridge.update` 写入快照
-  - Widget 读取同一 suite，30 分钟刷新时间线；App 改班时主动 `reloadAllTimelines()`
-- CI 打包时会用 `codesign -f -s - --entitlements` 把 App Group 权限写进二进制
-- 设置页有「桌面小组件」诊断区：显示 App Group 可用性、上次写入时间、手动重写按钮
-- ⚠️ 免费 Apple ID 签名可能不支持 App Groups；若设置里显示「不可用」，属于签名限制
+- 小号、中号桌面组件 + 锁屏 inline / rectangular 组件，带随今日班次色变化的右上角柔和光晕与等宽闹钟栏
+- 使用 **`StaticConfiguration` + `TimelineProvider`**（不依赖 Xcode 的 `Metadata.appintents`，无论 GitHub Actions 还是 Windows `xcross` 构建都能直接正常显示）
+- 数据通过 **动态 App Group**（`Shared/AppGroup.swift`）共享：自动按签名描述文件 `embedded.mobileprovision` / `Info.plist` 中的 `AppGroupId` / Bundle ID 解析真实容器名，兼容 `xcross`（`group.XCR-...`）、SideStore 与 Xcode
+- App 启动和每次排班同步后都会调用 `WidgetBridge.update` 写入快照并主动 `reloadAllTimelines()`；Widget 每 30 分钟或跨零点刷新
+- ⚠️ 免费 Apple ID 签名若未分配 App Groups，小组件会显示「打开 App 同步今日班表」提示
 
 ### 10. 字号四档
 
@@ -129,11 +125,13 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 - 到期前 36 小时 / 6 小时各发一条**本地通知**提醒续签
 - 设置里显示剩余天数（≤2 天变橙、过期变红）
 
-### 14. 界面
+### 14. 界面（「Warm Horology & Calm Precision」视觉设计）
 
-- 深色 Hero 渐变卡 + 品牌橙 `#FF8A00` + 系统分组背景
-- 跟随系统深浅色；正文最小 13pt；触控区域 ≥44pt
-- 底部浮动玻璃胶囊标签栏（Liquid Glass，iOS 26；开启「降低透明度/增强对比度」时自动退回实色）
+- 自适应浅色 / 深色色板（浅色暖灰 `#F4F5F7` + 纯白细描边卡片；深色 `#0B0C10` + 曜石卡片）
+- **动态光晕 Hero 卡**：顶部卡片随下一个班次颜色散发柔和光晕，搭配等宽圆体时钟数字
+- **柔和浅底班次色块**：月历与班组矩阵普通日期使用 15% 浅底 + 彩色文字，今日与选中态用实心色块一眼定位；月度统计配比例分布色条
+- **底部悬浮玻璃胶囊标签栏**：`matchedGeometryEffect` 平滑滑动高亮胶囊 + 轻触觉反馈；iOS 26+ 使用 Liquid Glass，iOS 17–25 自动回退 `.ultraThinMaterial` 毛玻璃
+- 单日详情使用 4 列 × 2 行大按钮班次网格；设置页精简为 6 栏（排班 / 闹钟 / 偏好 / 日历 / 签名与续签 / 备份与重置）
 
 ---
 
@@ -141,38 +139,40 @@ https://github.com/Evedrop/daoban-zhushou/releases/latest/download/ShiftAlarm-un
 
 ```
 ShiftAlarm/
-├── project.yml                    XcodeGen 工程定义（iOS 26.0，bundle id com.example.ShiftAlarm）
+├── project.yml                    XcodeGen 工程定义（iOS 17.0+，bundle id com.example.ShiftAlarm）
 ├── Sources/
-│   ├── ShiftAlarmApp.swift        入口 + 根视图（自绘标签栏、补排、天气刷新）
-│   ├── Plan.swift                 数据模型与排班引擎（ShiftKind / ShiftDef / Plan / PlannedAlarm）
+│   ├── ShiftAlarmApp.swift        入口 + 根视图（滑动胶囊标签栏、补排、天气刷新、启动写小组件快照）
+│   ├── Plan.swift                 数据模型与排班引擎（含 effectiveUpcomingAlarms 统一计算天气提前量）
 │   ├── PlanStore.swift            持久化（Codable + UserDefaults）
-│   ├── AlarmService.swift         AlarmKit 适配层（唯一的 AlarmKit 调用点）
+│   ├── AlarmService.swift         闹钟适配层（iOS 26+ AlarmKit / iOS 17–25 本地通知回退）
 │   ├── LiveActivityManager.swift  实时活动管理（复用/清理/自动结束）
-│   ├── WeatherService.swift       Open-Meteo 天气查询、自动定位、城市选择、地理编码搜索
+│   ├── WeatherService.swift       Open-Meteo 天气查询、不阻塞定位、超时回退、城市搜索与错误状态
 │   ├── CityPickerView.swift       城市选择页（热门城市 + 搜索）
 │   ├── DayMarks.swift             请假 / 加班 / 调休（按天标记）
 │   ├── AppFont.swift              字号四档（全局字体缩放）
 │   ├── OnboardingView.swift       首次启动三步引导
-│   ├── WidgetBridge.swift         小组件快照写入（App Group）
+│   ├── WidgetBridge.swift         小组件快照写入（动态 App Group）
 │   ├── SleepAdvice.swift          睡眠建议 + 睡前通知
 │   ├── CalendarSync.swift         日历写入（EventKit，写入已有日历）
 │   ├── SigningInfo.swift          读 embedded.mobileprovision + 掉签提醒
 │   ├── SoundConfig.swift          闹钟音色配置（当前仅系统默认）
-│   ├── GlassSupport.swift         Liquid Glass 封装 + 辅助功能回退
-│   ├── CalendarView.swift         班表页（Hero 卡 + 月历）
-│   ├── CrewsView.swift            班组页（本周/整月、今天谁上班、换班找人、班组 7 天详情）
+│   ├── GlassSupport.swift         Liquid Glass 封装（iOS 17–25 回退毛玻璃 + 辅助功能回退）
+│   ├── CalendarView.swift         班表页（动态光晕 Hero 卡 + 柔和色块月历 + 比例分布统计）
+│   ├── CrewsView.swift            班组页（合并头部控制卡、本周/整月矩阵、今天谁上班、换班找人）
 │   ├── RulesView.swift            规律页（预设、循环编辑、班次时间）
-│   ├── AlarmsView.swift           闹钟页（总开关、天气横幅、睡眠建议、试验闹钟、列表）
+│   ├── AlarmsView.swift           闹钟页（动态光晕总开关、常驻天气卡、睡眠建议、20秒测试、列表）
 │   ├── QuickStartView.swift       快速排班向导
-│   ├── DayDetailView.swift        单日详情
-│   ├── SettingsView.swift         设置（日历、签名、声音、睡眠提醒、清空闹钟等）
+│   ├── DayDetailView.swift        单日详情（4×2 班次网格、请假/调休/加班标记）
+│   ├── SettingsView.swift         精简 6 栏设置（排班/闹钟/偏好/日历/签名与续签/备份与重置）
 │   ├── ShiftStopIntent.swift      闹钟停止时启动实时活动的 AppIntent
 │   ├── PlanTransfer.swift         排班导入/导出（JSON）
 │   ├── SyncLog.swift              补排记录
-│   └── Theme.swift                颜色、卡片、字号等设计系统
-├── Shared/ShiftActivityAttributes.swift   主 App 与 Widget 共享的活动属性
+│   └── Theme.swift                自适应浅深色设计系统、Haptics、ShiftTag、HeroCardView
+├── Shared/
+│   ├── AppGroup.swift                     动态解析真实生效的 App Group（主 App 与 Widget 共用）
+│   └── ShiftActivityAttributes.swift      主 App 与 Widget 共享的活动属性
 ├── Widget/ShiftAlarmWidget.swift          锁屏卡片 + 灵动岛（Live Activity）
-├── Widget/HomeWidget.swift                桌面小组件（小/中）+ 锁屏组件
+├── Widget/HomeWidget.swift                桌面小组件（StaticConfiguration + 光晕设计）
 ├── ShiftAlarm.entitlements                App Group（com.apple.security.application-groups）
 ├── Widget/ShiftAlarmWidget.entitlements   Widget 的 App Group
 └── Sounds/                        （空；自定义音色已移除）
@@ -210,6 +210,10 @@ xcodegen generate
 ./build-unsigned-ipa.sh
 ```
 
+### Windows 本地构建装机（xcross）
+
+可使用 [xcross](https://github.com/arxdeus/xcross) 在 Windows 上直接编译、签名并推送至真机 iPhone（需 Swift 6.4+、LLVM 20+、`Xcode.xip` 抽取的 Darwin SDK 及本地生成的 `ShiftAlarm.xcodeproj`；Widget 扩展需链接 `-Wl,-e,_NSExtensionMain`）。
+
 ---
 
 ## 五、版本历史
@@ -243,6 +247,7 @@ xcodegen generate
 | v1.22 | 城市选择页支持搜索（热门 40 城 + Open-Meteo 地理编码，300ms 防抖） |
 | v1.23 | 中文城市搜索补 OSM Nominatim（Open-Meteo 搜不到「余杭」等区县） |
 | v1.24 | 修「闹钟不响」：同步时用系统实际闹钟列表校准 booked，重装后自动补排 |
+| v1.25 | 兼容 iOS 17+（AlarmKit 弱链接 + 通知回退、毛玻璃回退）；小组件改 `StaticConfiguration` + 动态 `AppGroup`；设置菜单精简为 6 栏；天气常驻可刷新卡片并修定位阻塞；修复 6 项逻辑/统计 Bug；全套「Warm Horology & Calm Precision」UI 视觉改版 |
 
 ---
 
@@ -257,7 +262,7 @@ xcodegen generate
 ## 七、隐私
 
 - 排班数据仅保存在本机 `UserDefaults`
-- 天气查询只发送杭州坐标到 Open-Meteo，不携带账号信息
+- 天气查询只发送所选城市或定位坐标到 Open-Meteo，不携带账号信息
 - 不收集任何用户数据
 
 ---

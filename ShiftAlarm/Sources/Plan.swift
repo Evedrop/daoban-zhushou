@@ -250,7 +250,7 @@ struct Plan: Codable, Equatable {
                 let base = CalendarX.startOfDay(date)
                 if let fire2 = CalendarX.cal.date(byAdding: .minute, value: second, to: base),
                    fire2 > now {
-                    let key2 = "\(CalendarX.isoKey(date))|\(kind.rawValue)|second|\(SoundConfig.currentID)"
+                    let key2 = "\(CalendarX.isoKey(date))|\(kind.rawValue)|second|\(CalendarX.timeLabel(second))|\(SoundConfig.currentID)"
                     result.append(PlannedAlarm(id: key2, fireDate: fire2, shiftDate: date,
                                                kind: kind, minutes: second, dayOffset: 0))
                 }
@@ -258,6 +258,30 @@ struct Plan: Codable, Equatable {
         }
 
         return Array(result.sorted { $0.fireDate < $1.fireDate }.prefix(days * 2))
+    }
+
+    /// 带天气提前量的未来闹钟（明日雨雪/大风/结冰提前 weatherAdvance 分钟），
+    /// 让界面展示、桌面小组件与系统实际排程保持完全一致。
+    func effectiveUpcomingAlarms(from now: Date = Date(),
+                                 days: Int = 30,
+                                 honorMaster: Bool = true,
+                                 weatherAdvance: Int = 0) -> [PlannedAlarm] {
+        let base = upcomingAlarms(from: now, days: days, honorMaster: honorMaster)
+        guard weatherAdvance > 0 else { return base }
+        let tomorrow = CalendarX.addDays(CalendarX.startOfDay(now), 1)
+        return base.compactMap { alarm in
+            guard CalendarX.startOfDay(alarm.shiftDate) == tomorrow else { return alarm }
+            let fire = alarm.fireDate.addingTimeInterval(-Double(weatherAdvance) * 60)
+            guard fire > now else { return nil }
+            return PlannedAlarm(
+                id: alarm.id + "|w\(weatherAdvance)",
+                fireDate: fire,
+                shiftDate: alarm.shiftDate,
+                kind: alarm.kind,
+                minutes: CalendarX.minuteOfDay(fire),
+                dayOffset: CalendarX.daysBetween(alarm.shiftDate, fire)
+            )
+        }
     }
 
     /// 影响排班/闹钟的字段指纹；用它触发重新排闹钟，避免 booked 变化导致的循环

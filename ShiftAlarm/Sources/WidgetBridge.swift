@@ -3,7 +3,7 @@ import WidgetKit
 
 /// 把 App 里的排班快照写给桌面 / 锁屏小组件（App Group 共享）
 enum WidgetBridge {
-    static let suiteName = "group.com.example.ShiftAlarm"
+    static var suiteName: String { AppGroup.suiteName }
     static let snapshotKey = "widget.snapshot"
     static let lastWriteKey = "shiftAlarm.widgetLastWrite"
 
@@ -35,11 +35,11 @@ enum WidgetBridge {
         var updatedAt: Date
     }
 
-    static func update(plan: Plan, now: Date = Date()) {
+    static func update(plan: Plan, now: Date = Date(), weatherAdvance: Int = 0) {
         let today = CalendarX.startOfDay(now)
         let kind = plan.shift(on: today)
         let def = plan.shiftDef(kind)
-        let next = plan.upcomingAlarms(from: now, days: 1).first
+        let next = plan.effectiveUpcomingAlarms(from: now, days: 30, weatherAdvance: weatherAdvance).first
 
         let snapshot = Snapshot(
             todayShift: def.isRest ? "休息" : def.name,

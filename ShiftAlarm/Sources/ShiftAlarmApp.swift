@@ -40,6 +40,7 @@ struct RootView: View {
     @State private var toastToken = 0
 
     @State private var tab = 0
+    @Namespace private var tabNamespace
 
     /// 底部四个入口（顺序与 TabView 的 tag 对应）
     private struct TabDef { let title: String; let icon: String }
@@ -106,6 +107,7 @@ struct RootView: View {
         }
         .onAppear {
             LiveActivityManager.shared.sync(plan: store.plan)
+            WidgetBridge.update(plan: store.plan, weatherAdvance: WeatherService.shared.advanceMinutes)
         }
         .overlay(alignment: .top) { toastView }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: toastText)
@@ -127,11 +129,14 @@ struct RootView: View {
         HStack(spacing: 4) {
             ForEach(Array(tabs.enumerated()), id: \.offset) { index, item in
                 Button {
-                    withAnimation(.snappy(duration: 0.18)) { tab = index }
+                    if tab != index {
+                        Haptics.selection()
+                        withAnimation(.snappy(duration: 0.24, extraBounce: 0.08)) { tab = index }
+                    }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.icon)
-                            .font(.app(20, weight: .semibold))
+                            .font(.app(19, weight: tab == index ? .bold : .semibold))
                         Text(item.title)
                             .font(.app(11, weight: .semibold))
                     }
@@ -140,7 +145,9 @@ struct RootView: View {
                     .foregroundStyle(tab == index ? Color.brand : Color.secondary)
                     .background {
                         if tab == index {
-                            Capsule().fill(Color.brand.opacity(0.16))
+                            Capsule()
+                                .fill(Color.brand.opacity(0.16))
+                                .matchedGeometryEffect(id: "activeTab", in: tabNamespace)
                         }
                     }
                 }
@@ -152,6 +159,10 @@ struct RootView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .controlGlass(in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Color.cardBorder, lineWidth: 0.75)
+        }
+        .shadow(color: Color.black.opacity(0.10), radius: 14, x: 0, y: 6)
         .contentShape(Capsule())
         .onTapGesture { }
         .padding(.horizontal, 16)
@@ -165,13 +176,15 @@ struct RootView: View {
         if let toastText {
             HStack(spacing: 8) {
                 Image(systemName: "bell.badge.fill")
+                    .foregroundStyle(Color.brand)
                 Text(toastText)
             }
             .font(.app(13, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Capsule().fill(Color.black.opacity(0.85)))
+            .background(Capsule().fill(Color.black.opacity(0.86)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
             .padding(.top, 10)
             .padding(.horizontal, 16)
@@ -218,7 +231,7 @@ struct RootView: View {
         }
 
         await SleepReminder.shared.reschedule(plan: store.plan)
-        WidgetBridge.update(plan: store.plan)
+        WidgetBridge.update(plan: store.plan, weatherAdvance: WeatherService.shared.advanceMinutes)
 
         let horizon = result.record.horizon.map { CalendarX.md($0) } ?? "—"
         switch announce {
