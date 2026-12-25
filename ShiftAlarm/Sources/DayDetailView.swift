@@ -5,9 +5,23 @@ struct DayDetailView: View {
     @EnvironmentObject private var store: PlanStore
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var marks = DayMarksStore.shared
+    @ObservedObject private var memoStore = ShiftMemoStore.shared
+
+    private enum DetailSheet: Identifiable {
+        case swap(SwapDraft)
+        case memo(MemoEditTarget)
+
+        var id: String {
+            switch self {
+            case .swap(let d): return "swap-\(d.id)"
+            case .memo(let m): return "memo-\(m.id)"
+            }
+        }
+    }
 
     @State private var current: Date
     @State private var noteDraft: String = ""
+    @State private var activeSheet: DetailSheet?
 
     init(date: Date) {
         _current = State(initialValue: CalendarX.startOfDay(date))
@@ -70,6 +84,29 @@ struct DayDetailView: View {
                             }
                         }
 
+                        if overridden {
+                            Button {
+                                Haptics.light()
+                                activeSheet = .swap(makeSwapDraft())
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.left.arrow.right")
+                                        .font(.app(12.5, weight: .bold))
+                                    Text("因换班调整？顺手记一笔")
+                                        .font(.app(13.5, weight: .semibold))
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.app(12, weight: .semibold))
+                                }
+                                .foregroundStyle(Color.brand)
+                                .padding(.horizontal, 14)
+                                .frame(height: 44)
+                                .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.brand.opacity(0.11)))
+                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.brand.opacity(0.25), lineWidth: 0.75))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
                         detailCard
                         alarmCard
                         marksCard
@@ -106,6 +143,36 @@ struct DayDetailView: View {
         .onChange(of: current) { _, newDate in
             noteDraft = DayMarks.note(CalendarX.isoKey(newDate))
         }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .swap(let draft):
+                AddSwapSheet(draft: draft)
+            case .memo(let target):
+                MemoEditorSheet(target: target)
+                    .onDisappear {
+                        noteDraft = DayMarks.note(CalendarX.isoKey(current))
+                    }
+            }
+        }
+    }
+
+    private func makeSwapDraft() -> SwapDraft {
+        let baseDef = plan.shiftDef(plan.baseShift(on: current, crew: plan.myCrew))
+        let shiftLabel = !baseDef.isRest ? baseDef.name : (!def.isRest ? def.name : "")
+        let direction: SwapDirection
+        if overridden && def.isRest && !baseDef.isRest {
+            direction = .iOweThem
+        } else if overridden && !def.isRest && baseDef.isRest {
+            direction = .theyOweMe
+        } else {
+            direction = .mutual
+        }
+        return SwapDraft(
+            date: current,
+            crewName: "",
+            shiftName: shiftLabel,
+            defaultDirection: direction
+        )
     }
 
     // MARK: 日期头（可以改日期）
@@ -211,11 +278,18 @@ struct DayDetailView: View {
         let overtime = DayMarks.overtimeMinutes(iso)
         let hasAny = DayMarks.hasAnyMark(iso)
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("当天标记与备注")
+            HStack(spacing: 10) {
+                Text("出门备忘与当天标记")
                     .font(.app(13, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button("记换班") {
+                    Haptics.light()
+                    activeSheet = .swap(makeSwapDraft())
+                }
+                .font(.app(12, weight: .semibold))
+                .foregroundStyle(Color.brand)
+
                 if hasAny {
                     Button("清空") {
                         Haptics.light()
@@ -245,7 +319,7 @@ struct DayDetailView: View {
                 }
             }
 
-            TextField("添加简短备注（如体检、交接、换班）", text: $noteDraft)
+            TextField("这一天出门备忘 / 备注（如带充电宝、体检、交接）", text: $noteDraft)
                 .font(.app(13.5))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -255,6 +329,31 @@ struct DayDetailView: View {
                     DayMarks.setNote(newValue, iso: iso)
                     marks.touch()
                 }
+
+            if !def.isRest {
+                let fixedMemo = memoStore.memo(for: kind)
+                Button {
+                    Haptics.light()
+                    activeSheet = .memo(MemoEditTarget(date: current, kind: kind, shiftName: def.name))
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checklist")
+                            .font(.app(11, weight: .semibold))
+                            .foregroundStyle(Color.brand)
+                        Text(fixedMemo.isEmpty
+                             ? "设置每次「\(def.name)」的固定出门备忘"
+                             : "「\(def.name)」固定备忘：\(fixedMemo)")
+                            .font(.app(12, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("编辑")
+                            .font(.app(11.5, weight: .semibold))
+                            .foregroundStyle(Color.brand)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
 
             Text(explanation(isLeave: isLeave, isComp: isComp, overtime: overtime))
                 .font(.app(12))

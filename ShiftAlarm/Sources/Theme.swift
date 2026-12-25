@@ -205,6 +205,9 @@ struct HeroCardView: View {
     var authText: String = "系统闹钟 · 待授权"
     var authTint: Color = .white.opacity(0.75)
     var onTapBell: (() -> Void)? = nil
+    var onTapMemo: ((PlannedAlarm) -> Void)? = nil
+    @ObservedObject private var memoStore = ShiftMemoStore.shared
+    @ObservedObject private var marks = DayMarksStore.shared
 
     private var def: ShiftDef? {
         alarm.map { plan.shiftDef($0.kind) }
@@ -269,6 +272,36 @@ struct HeroCardView: View {
                     .overlay(Capsule().strokeBorder(accent.opacity(0.4), lineWidth: 0.5))
                 }
                 .padding(.top, 4)
+
+                let _ = marks.version
+                let resolved = memoStore.resolved(date: alarm.shiftDate, kind: alarm.kind)
+                if !resolved.isEmpty || onTapMemo != nil {
+                    Button {
+                        Haptics.light()
+                        onTapMemo?(alarm)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: resolved.isEmpty ? "plus.circle" : "checklist")
+                                .font(.app(11, weight: .semibold))
+                                .foregroundStyle(resolved.isEmpty ? Color.white.opacity(0.72) : Color(hex: "#FFB340"))
+                            Text(resolved.isEmpty ? "添加出门备忘（可按天写）" : resolved.combinedText)
+                                .font(.app(12, weight: .medium))
+                                .foregroundStyle(.white.opacity(resolved.isEmpty ? 0.75 : 0.90))
+                                .lineLimit(1)
+                            if !resolved.isEmpty && onTapMemo != nil {
+                                Image(systemName: "pencil")
+                                    .font(.app(10, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.5))
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(resolved.isEmpty ? 0.08 : 0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(onTapMemo == nil)
+                    .padding(.top, 8)
+                }
             } else {
                 Text(plan.masterOn ? "近期无班次" : "闹钟已关闭")
                     .font(.app(30, weight: .bold, design: .rounded))

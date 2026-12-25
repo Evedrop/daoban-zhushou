@@ -30,6 +30,10 @@ struct SettingsView: View {
                         ShiftSettingsView()
                             .environmentObject(store)
                     }
+                    NavigationLink("年度排班盘点") {
+                        AnnualReportView()
+                            .environmentObject(store)
+                    }
                 }
 
                 // 2. 闹钟

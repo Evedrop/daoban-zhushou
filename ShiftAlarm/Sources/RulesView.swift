@@ -329,6 +329,7 @@ struct PresetCard: View {
 
 struct ShiftSettingsView: View {
     @EnvironmentObject private var store: PlanStore
+    @ObservedObject private var memoStore = ShiftMemoStore.shared
 
     private let editable: [ShiftKind] = [.morning, .afternoon, .night, .study, .custom1, .custom2, .custom3]
 
@@ -358,6 +359,7 @@ struct ShiftSettingsView: View {
                     if SecondAlarmConfig.minute(for: kind) != nil {
                         DatePicker("第二个闹钟", selection: secondDateBinding(kind), displayedComponents: .hourAndMinute)
                     }
+                    TextField("出门备忘（选填，如：带外套、工牌）", text: memoBinding(kind))
                 } header: {
                     HStack(spacing: 6) {
                         Circle()
@@ -366,7 +368,7 @@ struct ShiftSettingsView: View {
                         Text(store.plan.shiftDef(kind).name)
                     }
                 } footer: {
-                    Text("闹钟时间 = 开始时间 − 提前量；夜班 00:00（及晚间第二闹钟）会自动落在前一天晚上。")
+                    Text("闹钟时间 = 开始时间 − 提前量；夜班 00:00（及晚间第二闹钟）会自动落在前一天晚上。「出门备忘」每次该班次都会提醒；若只记某一天，可在班表/闹钟页点「出门备忘」或日历单日详情填写。")
                 }
             }
         }
@@ -464,6 +466,13 @@ struct ShiftSettingsView: View {
                 def.alarmEnabled = value
                 store.updateShift(def)
             }
+        )
+    }
+
+    private func memoBinding(_ kind: ShiftKind) -> Binding<String> {
+        Binding(
+            get: { memoStore.rawMemo(for: kind) },
+            set: { memoStore.setMemo($0, for: kind) }
         )
     }
 }

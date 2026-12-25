@@ -16,17 +16,20 @@ struct CalendarTab: View {
     @State private var month = CalendarX.startOfMonth(Date())
     @State private var route: SheetRoute?
     @State private var shareItem: ShareImageItem?
+    @State private var showMonthPicker = false
 
     private enum SheetRoute: Identifiable {
         case day(Date)
         case settings
         case quickStart
+        case memo(PlannedAlarm)
 
         var id: String {
             switch self {
             case .day(let date): return "day-\(CalendarX.isoKey(date))"
             case .settings: return "settings"
             case .quickStart: return "quickStart"
+            case .memo(let alarm): return "memo-\(alarm.id)"
             }
         }
     }
@@ -50,7 +53,9 @@ struct CalendarTab: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    HeroCardView(alarm: nextAlarm, plan: plan, authText: authText)
+                    HeroCardView(alarm: nextAlarm, plan: plan, authText: authText, onTapMemo: { alarm in
+                        route = .memo(alarm)
+                    })
                     monthCard
                     summaryCard
                     upcomingHolidaysCard
@@ -90,10 +95,19 @@ struct CalendarTab: View {
                 case .quickStart:
                     QuickStartView()
                         .environmentObject(store)
+                case .memo(let alarm):
+                    MemoEditorSheet(target: MemoEditTarget(
+                        date: alarm.shiftDate,
+                        kind: alarm.kind,
+                        shiftName: plan.shiftDef(alarm.kind).name
+                    ))
                 }
             }
             .sheet(item: $shareItem) { item in
                 ShareSheet(items: [item.image])
+            }
+            .sheet(isPresented: $showMonthPicker) {
+                MonthJumpSheet(selectedMonth: $month)
             }
         }
     }
@@ -103,8 +117,21 @@ struct CalendarTab: View {
     private var monthCard: some View {
         VStack(spacing: 12) {
             HStack(alignment: .center, spacing: 6) {
-                Text(CalendarX.monthTitle(month))
-                    .font(.app(18, weight: .bold))
+                Button {
+                    Haptics.selection()
+                    showMonthPicker = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(CalendarX.monthTitle(month))
+                            .font(.app(18, weight: .bold))
+                        Image(systemName: "chevron.down")
+                            .font(.app(11, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择年月快速跳转")
+
                 Text(plan.patternName)
                     .font(.app(11, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -428,5 +455,75 @@ struct DayCellView: View {
         }
         .opacity(inMonth ? 1 : 0.42)
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - 年月快速跳转弹窗
+
+private struct MonthJumpSheet: View {
+    @Binding var selectedMonth: Date
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var pickedYear: Int
+    @State private var pickedMonth: Int
+
+    private let years = Array(2024...2032)
+    private let months = Array(1...12)
+
+    init(selectedMonth: Binding<Date>) {
+        _selectedMonth = selectedMonth
+        let comps = CalendarX.cal.dateComponents([.year, .month], from: selectedMonth.wrappedValue)
+        let y = min(2032, max(2024, comps.year ?? 2026))
+        let m = min(12, max(1, comps.month ?? 1))
+        _pickedYear = State(initialValue: y)
+        _pickedMonth = State(initialValue: m)
+    }
+
+    var body: some View {
+        NavigationStack {
+            HStack(spacing: 0) {
+                Picker("年份", selection: $pickedYear) {
+                    ForEach(years, id: \.self) { y in
+                        Text("\(String(y))年").tag(y)
+                    }
+                }
+                .pickerStyle(.wheel)
+
+                Picker("月份", selection: $pickedMonth) {
+                    ForEach(months, id: \.self) { m in
+                        Text("\(m)月").tag(m)
+                    }
+                }
+                .pickerStyle(.wheel)
+            }
+            .padding(.horizontal, 12)
+            .navigationTitle("跳转到年月")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("回到本月") {
+                        Haptics.selection()
+                        withAnimation(.snappy(duration: 0.22)) {
+                            selectedMonth = CalendarX.startOfMonth(Date())
+                        }
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("跳转") {
+                        Haptics.selection()
+                        if let target = CalendarX.cal.date(from: DateComponents(year: pickedYear, month: pickedMonth, day: 1)) {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                selectedMonth = CalendarX.startOfMonth(target)
+                            }
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.height(320)])
+        .presentationDragIndicator(.visible)
     }
 }

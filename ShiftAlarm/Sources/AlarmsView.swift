@@ -5,6 +5,9 @@ struct AlarmsTab: View {
     @EnvironmentObject private var store: PlanStore
     @ObservedObject private var service = AlarmService.shared
     @ObservedObject private var weather = WeatherService.shared
+    @ObservedObject private var memoStore = ShiftMemoStore.shared
+    @ObservedObject private var marks = DayMarksStore.shared
+    @State private var memoTarget: MemoEditTarget?
 
     private var plan: Plan { store.plan }
     private var upcoming: [PlannedAlarm] {
@@ -51,6 +54,9 @@ struct AlarmsTab: View {
                 await service.refreshAuth()
                 let booked = await service.sync(plan: store.plan)
                 store.plan.booked = booked
+            }
+            .sheet(item: $memoTarget) { target in
+                MemoEditorSheet(target: target)
             }
         }
     }
@@ -184,6 +190,33 @@ struct AlarmsTab: View {
                     .overlay(Capsule().strokeBorder(accent.opacity(0.4), lineWidth: 0.5))
                 }
                 .padding(.top, 4)
+
+                let _ = marks.version
+                let resolved = memoStore.resolved(date: next.shiftDate, kind: next.kind)
+                Button {
+                    Haptics.light()
+                    memoTarget = MemoEditTarget(date: next.shiftDate, kind: next.kind, shiftName: def.name)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: resolved.isEmpty ? "plus.circle" : "checklist")
+                            .font(.app(11, weight: .semibold))
+                            .foregroundStyle(resolved.isEmpty ? Color.white.opacity(0.72) : Color(hex: "#FFB340"))
+                        Text(resolved.isEmpty ? "添加出门备忘（可按天写）" : resolved.combinedText)
+                            .font(.app(12, weight: .medium))
+                            .foregroundStyle(.white.opacity(resolved.isEmpty ? 0.75 : 0.90))
+                            .lineLimit(1)
+                        if !resolved.isEmpty {
+                            Image(systemName: "pencil")
+                                .font(.app(10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.white.opacity(resolved.isEmpty ? 0.08 : 0.12)))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 8)
             } else {
                 Text("--:--")
                     .font(.app(54, weight: .bold, design: .rounded))
@@ -355,10 +388,18 @@ struct AlarmsTab: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
             } else {
+                let _ = marks.version
                 ForEach(upcoming) { alarm in
+                    let def = plan.shiftDef(alarm.kind)
+                    let resolved = memoStore.resolved(date: alarm.shiftDate, kind: alarm.kind)
                     AlarmRow(alarm: alarm,
-                             def: plan.shiftDef(alarm.kind),
-                             isOn: store.plan.alarmDate(on: alarm.shiftDate) != nil) {
+                             def: def,
+                             memoText: resolved.combinedText,
+                             isOn: store.plan.alarmDate(on: alarm.shiftDate) != nil,
+                             onTapMemo: {
+                                 Haptics.light()
+                                 memoTarget = MemoEditTarget(date: alarm.shiftDate, kind: alarm.kind, shiftName: def.name)
+                             }) {
                         Haptics.selection()
                         store.toggleAlarm(alarm.shiftDate)
                     }
@@ -389,7 +430,9 @@ private struct OptionalCard: ViewModifier {
 struct AlarmRow: View {
     let alarm: PlannedAlarm
     let def: ShiftDef
+    var memoText: String = ""
     let isOn: Bool
+    var onTapMemo: (() -> Void)? = nil
     let onToggle: () -> Void
 
     var body: some View {
@@ -429,9 +472,35 @@ struct AlarmRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                if !memoText.isEmpty {
+                    Button {
+                        onTapMemo?()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checklist")
+                                .font(.app(10.5, weight: .semibold))
+                            Text(memoText)
+                                .font(.app(11.5, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(Color.brand)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             Spacer()
+
+            if let onTapMemo, memoText.isEmpty {
+                Button(action: onTapMemo) {
+                    Image(systemName: "note.text.badge.plus")
+                        .font(.app(14.5))
+                        .foregroundStyle(.secondary.opacity(0.7))
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加当天出门备忘")
+            }
 
             Toggle("", isOn: Binding(get: { isOn }, set: { _ in onToggle() }))
                 .labelsHidden()
