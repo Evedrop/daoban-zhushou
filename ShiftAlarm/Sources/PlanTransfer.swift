@@ -31,13 +31,20 @@ struct PlanBackup: Codable {
     var exportedAt: Date
     var appVersion: String
     var plan: Plan
+    var secondAlarms: [String: Int]?
+    var thirdAlarms: [String: Int]?
 
-    init(plan: Plan, appVersion: String) {
+    init(plan: Plan,
+         appVersion: String,
+         secondAlarms: [String: Int] = SecondAlarmConfig.all,
+         thirdAlarms: [String: Int] = ThirdAlarmConfig.all) {
         self.schema = "shiftalarm.plan"
         self.version = 1
         self.exportedAt = Date()
         self.appVersion = appVersion
         self.plan = plan
+        self.secondAlarms = secondAlarms.isEmpty ? nil : secondAlarms
+        self.thirdAlarms = thirdAlarms.isEmpty ? nil : thirdAlarms
     }
 }
 
@@ -106,25 +113,43 @@ enum PlanTransfer {
 
     // MARK: 解析
 
-    static func plan(from data: Data) throws -> Plan {
+    struct ImportedPayload {
+        let plan: Plan
+        let secondAlarms: [String: Int]?
+        let thirdAlarms: [String: Int]?
+    }
+
+    static func payload(from data: Data) throws -> ImportedPayload {
         guard !data.isEmpty else { throw PlanTransferError.empty }
         let decoder = makeDecoder()
         // 1) 优先按信封解析
         if let backup = try? decoder.decode(PlanBackup.self, from: data) {
-            return try validated(backup.plan)
+            return ImportedPayload(
+                plan: try validated(backup.plan),
+                secondAlarms: backup.secondAlarms,
+                thirdAlarms: backup.thirdAlarms
+            )
         }
         // 2) 兼容只有 Plan 的裸 JSON
         if let plan = try? decoder.decode(Plan.self, from: data) {
-            return try validated(plan)
+            return ImportedPayload(plan: try validated(plan), secondAlarms: nil, thirdAlarms: nil)
         }
         throw PlanTransferError.unreadable
     }
 
-    static func plan(from text: String) throws -> Plan {
+    static func payload(from text: String) throws -> ImportedPayload {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PlanTransferError.empty }
-        guard let payload = trimmed.data(using: .utf8) else { throw PlanTransferError.unreadable }
-        return try plan(from: payload)
+        guard let raw = trimmed.data(using: .utf8) else { throw PlanTransferError.unreadable }
+        return try payload(from: raw)
+    }
+
+    static func plan(from data: Data) throws -> Plan {
+        try payload(from: data).plan
+    }
+
+    static func plan(from text: String) throws -> Plan {
+        try payload(from: text).plan
     }
 
     private static func validated(_ plan: Plan) throws -> Plan {
@@ -142,5 +167,10 @@ enum PlanTransfer {
     static func planFromPasteboard() throws -> Plan {
         let raw = UIPasteboard.general.string ?? ""
         return try plan(from: raw)
+    }
+
+    static func payloadFromPasteboard() throws -> ImportedPayload {
+        let raw = UIPasteboard.general.string ?? ""
+        return try payload(from: raw)
     }
 }

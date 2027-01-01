@@ -6,6 +6,7 @@ struct DayDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var marks = DayMarksStore.shared
     @ObservedObject private var memoStore = ShiftMemoStore.shared
+    @ObservedObject private var extraAlarms = ExtraAlarmStore.shared
 
     private enum DetailSheet: Identifiable {
         case swap(SwapDraft)
@@ -232,10 +233,15 @@ struct DayDetailView: View {
     // MARK: 信息卡
 
     private var detailCard: some View {
-        VStack(spacing: 0) {
+        let _ = extraAlarms.version
+        let allAlarms = plan.alarmDates(on: current)
+        let alarmLabel: String = allAlarms.isEmpty
+            ? "—"
+            : allAlarms.map { CalendarX.timeLabel(CalendarX.minuteOfDay($0)) }.joined(separator: " · ")
+        return VStack(spacing: 0) {
             row("班次时间", def.isRest ? "—" : def.timeRangeLabel)
             Divider()
-            row("闹钟时间", alarm.map { CalendarX.timeLabel(CalendarX.minuteOfDay($0)) } ?? "—")
+            row("闹钟时间", alarmLabel)
             Divider()
             row("提前提醒", def.isRest ? "—" : "\(def.leadMinutes) 分钟")
         }

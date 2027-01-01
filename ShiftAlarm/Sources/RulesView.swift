@@ -3,6 +3,7 @@ import SwiftUI
 struct RulesTab: View {
     @EnvironmentObject private var store: PlanStore
     @State private var showQuickStart = false
+    @State private var pendingPreset: Preset?
 
     private var plan: Plan { store.plan }
 
@@ -30,6 +31,24 @@ struct RulesTab: View {
             .sheet(isPresented: $showQuickStart) {
                 QuickStartView()
                     .environmentObject(store)
+            }
+            .alert(
+                "套用「\(pendingPreset?.name ?? "")」？",
+                isPresented: Binding(
+                    get: { pendingPreset != nil },
+                    set: { if !$0 { pendingPreset = nil } }
+                )
+            ) {
+                Button("取消", role: .cancel) { pendingPreset = nil }
+                Button("确认套用") {
+                    if let preset = pendingPreset {
+                        store.apply(preset: preset)
+                        store.normalizeCrews()
+                    }
+                    pendingPreset = nil
+                }
+            } message: {
+                Text("会替换当前循环规律，并清空之前的手动改班和单日关闹钟，未来 30 天闹钟会按新规律重新排。")
             }
         }
     }
@@ -149,8 +168,8 @@ struct RulesTab: View {
                 PresetCard(preset: preset,
                            selected: isSelected(preset),
                            plan: plan) {
-                    store.apply(preset: preset)
-                    store.normalizeCrews()
+                    if isSelected(preset) { return }
+                    pendingPreset = preset
                 }
             }
         }
@@ -330,6 +349,7 @@ struct PresetCard: View {
 struct ShiftSettingsView: View {
     @EnvironmentObject private var store: PlanStore
     @ObservedObject private var memoStore = ShiftMemoStore.shared
+    @ObservedObject private var extraAlarms = ExtraAlarmStore.shared
 
     private let editable: [ShiftKind] = [.morning, .afternoon, .night, .study, .custom1, .custom2, .custom3]
 
@@ -345,6 +365,7 @@ struct ShiftSettingsView: View {
                 Text("把班次的名称、颜色、开始时间、时长、提前量恢复成默认值。切换排班模板时也会自动套用对应模板的班次定义。")
             }
 
+            let _ = extraAlarms.version
             ForEach(editable) { kind in
                 Section {
                     DatePicker("开始时间", selection: startBinding(kind), displayedComponents: .hourAndMinute)
@@ -359,6 +380,10 @@ struct ShiftSettingsView: View {
                     if SecondAlarmConfig.minute(for: kind) != nil {
                         DatePicker("第二个闹钟", selection: secondDateBinding(kind), displayedComponents: .hourAndMinute)
                     }
+                    Toggle("增加第三个闹钟", isOn: thirdAlarmBinding(kind))
+                    if ThirdAlarmConfig.minute(for: kind) != nil {
+                        DatePicker("第三个闹钟", selection: thirdDateBinding(kind), displayedComponents: .hourAndMinute)
+                    }
                     TextField("出门备忘（选填，如：带外套、工牌）", text: memoBinding(kind))
                 } header: {
                     HStack(spacing: 6) {
@@ -368,7 +393,7 @@ struct ShiftSettingsView: View {
                         Text(store.plan.shiftDef(kind).name)
                     }
                 } footer: {
-                    Text("闹钟时间 = 开始时间 − 提前量；夜班 00:00（及晚间第二闹钟）会自动落在前一天晚上。「出门备忘」每次该班次都会提醒；若只记某一天，可在班表/闹钟页点「出门备忘」或日历单日详情填写。")
+                    Text("每个班次最多可设 3 个闹钟：主闹钟（开始时间 − 提前量）+ 第二/第三闹钟；夜班 00:00（及晚间额外闹钟）会自动落在前一天晚上。「出门备忘」每次该班次都会提醒；若只记某一天，可在班表/闹钟页点「出门备忘」或日历单日详情填写。")
                 }
             }
         }
@@ -389,7 +414,7 @@ struct ShiftSettingsView: View {
                 } else {
                     SecondAlarmConfig.set(nil, for: kind)
                 }
-                resync()
+                ExtraAlarmStore.shared.touch()
             }
         )
     }
@@ -406,17 +431,49 @@ struct ShiftSettingsView: View {
             },
             set: { newValue in
                 SecondAlarmConfig.set(CalendarX.minuteOfDay(newValue), for: kind)
-                resync()
+                ExtraAlarmStore.shared.touch()
             }
         )
     }
 
-    /// 第二闹钟配置不在 Plan 里，改完得手动触发一次重排
-    private func resync() {
-        Task {
-            let booked = await AlarmService.shared.sync(plan: store.plan)
-            store.plan.booked = booked
-        }
+    private func thirdAlarmBinding(_ kind: ShiftKind) -> Binding<Bool> {
+        Binding(
+            get: { ThirdAlarmConfig.minute(for: kind) != nil },
+            set: { on in
+                if on {
+                    let def = store.plan.shiftDef(kind)
+                    let fallback: Int
+                    if let second = SecondAlarmConfig.minute(for: kind) {
+                        fallback = (second + 15) % 1440
+                    } else if kind == .study {
+                        fallback = 13 * 60 + 45
+                    } else {
+                        fallback = (def.startMinute - max(0, def.leadMinutes - 20) + 1440) % 1440
+                    }
+                    ThirdAlarmConfig.set(fallback, for: kind)
+                } else {
+                    ThirdAlarmConfig.set(nil, for: kind)
+                }
+                ExtraAlarmStore.shared.touch()
+            }
+        )
+    }
+
+    private func thirdDateBinding(_ kind: ShiftKind) -> Binding<Date> {
+        Binding(
+            get: {
+                let minute = ThirdAlarmConfig.minute(for: kind) ?? (13 * 60 + 45)
+                return CalendarX.cal.date(
+                    byAdding: .minute,
+                    value: minute,
+                    to: CalendarX.startOfDay(Date())
+                ) ?? Date()
+            },
+            set: { newValue in
+                ThirdAlarmConfig.set(CalendarX.minuteOfDay(newValue), for: kind)
+                ExtraAlarmStore.shared.touch()
+            }
+        )
     }
 
     private func startBinding(_ kind: ShiftKind) -> Binding<Date> {        Binding(

@@ -7,11 +7,13 @@ struct AlarmsTab: View {
     @ObservedObject private var weather = WeatherService.shared
     @ObservedObject private var memoStore = ShiftMemoStore.shared
     @ObservedObject private var marks = DayMarksStore.shared
+    @ObservedObject private var extraAlarms = ExtraAlarmStore.shared
     @State private var memoTarget: MemoEditTarget?
 
     private var plan: Plan { store.plan }
     private var upcoming: [PlannedAlarm] {
-        plan.effectiveUpcomingAlarms(days: 8, weatherAdvance: weather.advanceMinutes)
+        _ = extraAlarms.version
+        return plan.effectiveUpcomingAlarms(days: 8, weatherAdvance: weather.advanceMinutes)
     }
 
     private var nextAccent: Color {
@@ -52,8 +54,7 @@ struct AlarmsTab: View {
             .refreshable {
                 weather.refresh()
                 await service.refreshAuth()
-                let booked = await service.sync(plan: store.plan)
-                store.plan.booked = booked
+                await service.syncStore(store, record: true)
             }
             .sheet(item: $memoTarget) { target in
                 MemoEditorSheet(target: target)
@@ -242,8 +243,7 @@ struct AlarmsTab: View {
                 Button {
                     Haptics.light()
                     Task {
-                        let booked = await service.sync(plan: store.plan)
-                        store.plan.booked = booked
+                        await service.syncStore(store, record: true)
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -451,8 +451,8 @@ struct AlarmRow: View {
                 HStack(spacing: 6) {
                     Text("\(CalendarX.md(alarm.fireDate)) \(CalendarX.week(alarm.fireDate))")
                         .font(.app(13, weight: .semibold))
-                    if alarm.id.contains("|second|") {
-                        Text("第二闹钟")
+                    if let badge = alarm.slotBadge {
+                        Text(badge)
                             .font(.app(10, weight: .bold))
                             .foregroundStyle(color)
                             .padding(.horizontal, 5)

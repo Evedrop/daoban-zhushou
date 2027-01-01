@@ -41,6 +41,25 @@ struct ShiftAlarmMetadata: AlarmMetadata {
     var shiftDate: String
 }
 
+/// 一次串行同步的结果
+struct AlarmSyncOutcome {
+    let booked: [String: UUID]
+    let added: Int
+    let removedOrphans: Int
+    let record: SyncRecord
+}
+
+/// 供设置页「查看系统里挂着的全部闹钟」对账用的快照
+struct SystemAlarmSnapshot: Identifiable {
+    let id: UUID
+    let fireDate: Date?
+    let title: String
+    let stateLabel: String
+    let isTracked: Bool
+    let isTest: Bool
+    let key: String?
+}
+
 @MainActor
 final class AlarmService: ObservableObject {
     static let shared = AlarmService()
@@ -174,48 +193,178 @@ final class AlarmService: ObservableObject {
         testFireDate = nil
     }
 
-    // MARK: 把 Plan 里未来 30 天的闹钟同步进系统
+    // MARK: 把 Plan 里未来 30 天的闹钟同步进系统（串行合并 + 孤儿清理）
 
-    /// 返回新的「key -> 闹钟 id」映射，调用方写回 plan.booked。
-    func sync(plan: Plan) async -> [String: UUID] {
-        guard auth == .granted else { return plan.booked }
+    private var activeSyncTask: Task<AlarmSyncOutcome, Never>?
+    private var needsFollowUpSync = false
+    private var followUpShouldRecord = false
 
-        // 天气联动：明天有雨雪 / 结冰 / 大风预警时，明日闹钟提前 10 分钟
-        let desired = plan.effectiveUpcomingAlarms(
+    /// 唯一推荐入口：串行执行同步并直接写回 `store.plan.booked`。
+    /// 同一时刻只会跑一轮 AlarmKit 增删；若同步期间排班 / 天气 / 标记 / 额外闹钟再次变动，
+    /// 会自动补跑最后一轮，彻底杜绝并发竞态导致的孤儿闹钟与过期 booked 回写。
+    @discardableResult
+    func syncStore(_ store: PlanStore, record: Bool = true) async -> AlarmSyncOutcome {
+        if let running = activeSyncTask {
+            needsFollowUpSync = true
+            if record { followUpShouldRecord = true }
+            return await running.value
+        }
+
+        let initialBeforeKeys = Set(store.plan.booked.keys)
+        var shouldRecord = record
+
+        let task = Task { @MainActor [weak self] () -> AlarmSyncOutcome in
+            guard let self else {
+                let fallback = SyncRecord(date: Date(), horizon: nil, added: 0, total: store.plan.booked.count)
+                return AlarmSyncOutcome(booked: store.plan.booked, added: 0, removedOrphans: 0, record: fallback)
+            }
+            defer {
+                self.activeSyncTask = nil
+                self.needsFollowUpSync = false
+                self.followUpShouldRecord = false
+            }
+
+            var totalOrphansRemoved = 0
+            var latestBooked = store.plan.booked
+
+            while true {
+                self.needsFollowUpSync = false
+                if self.followUpShouldRecord {
+                    shouldRecord = true
+                    self.followUpShouldRecord = false
+                }
+
+                let snapshotPlan = store.plan
+                let snapshotSignature = snapshotPlan.signature
+                let snapshotWeather = WeatherService.shared.advanceMinutes
+
+                let pass = await self.performSync(plan: snapshotPlan, weatherAdvance: snapshotWeather)
+                latestBooked = pass.booked
+                totalOrphansRemoved += pass.removedOrphans
+
+                // 注意：修改 booked 不会改变 plan.signature，不会引发 onChange 循环
+                if store.plan.booked != latestBooked {
+                    store.plan.booked = latestBooked
+                }
+
+                // 同步期间若排班、额外闹钟、天气提前量或请求状态变化，立即以最新状态再对齐一轮
+                let changedDuringSync =
+                    self.needsFollowUpSync
+                    || store.plan.signature != snapshotSignature
+                    || WeatherService.shared.advanceMinutes != snapshotWeather
+                if !changedDuringSync {
+                    break
+                }
+            }
+
+            let added = latestBooked.keys.filter { !initialBeforeKeys.contains($0) }.count
+            let horizon = store.plan.effectiveUpcomingAlarms(
+                days: Self.horizonDays,
+                weatherAdvance: WeatherService.shared.advanceMinutes
+            ).last?.shiftDate
+            let syncRecord = SyncRecord(date: Date(), horizon: horizon, added: added, total: latestBooked.count)
+            if shouldRecord {
+                SyncLog.save(syncRecord)
+            }
+            return AlarmSyncOutcome(
+                booked: latestBooked,
+                added: added,
+                removedOrphans: totalOrphansRemoved,
+                record: syncRecord
+            )
+        }
+
+        activeSyncTask = task
+        return await task.value
+    }
+
+    /// 底层单轮对齐：
+    /// 1. 保留仍在 desired 中且系统里真实存在（且时刻一致）的闹钟；
+    /// 2. 撤销所有不在保留集合里的闹钟 —— 既包括 plan.booked 里过期的，也包括系统里残留的孤儿闹钟；
+    /// 3. 按时间先后补排新增闹钟（先撤后排，避免顶到系统数量上限）。
+    private func performSync(plan: Plan, weatherAdvance: Int) async -> (booked: [String: UUID], removedOrphans: Int) {
+        guard auth == .granted else { return (plan.booked, 0) }
+
+        var desired = plan.effectiveUpcomingAlarms(
             days: Self.horizonDays,
-            weatherAdvance: WeatherService.shared.advanceMinutes
+            weatherAdvance: weatherAdvance
         )
+        // iOS 17–25 通知模式系统上限 64 条，留 4 条给睡前/掉签提醒
+        if !usesSystemAlarm && desired.count > 60 {
+            desired = Array(desired.prefix(60))
+        }
         let desiredKeys = Set(desired.map(\.id))
 
-        // 以系统为准校准 booked：重装 App / 系统清理 / 闹钟被手动删掉后，
-        // plan.booked 里还留着记录，但系统里其实已经没有这条闹钟了 ——
-        // 不做这步校验就会一直「复用旧记录」而不补排，导致到点不响。
-        let liveIDs = await liveAlarmIDs()
+        let liveMap = await liveAlarmFireDates()
+        let liveIDs = liveMap.map { Set($0.keys) }
         let known = plan.booked.filter { liveIDs?.contains($0.value) ?? true }
 
         var result: [String: UUID] = [:]
+        var keptIDs = Set<UUID>()
+        if let testID = testAlarmID {
+            keptIDs.insert(testID)
+        }
 
-        // 1. 撤掉不再需要的（改班、改时间、关总开关都会走到这里）
-        for (key, id) in known where !desiredKeys.contains(key) {
+        // 1. 保留仍然需要、且系统里实际时刻也匹配的闹钟
+        for alarm in desired {
+            guard let existing = known[alarm.id] else { continue }
+            if let actualFire = liveMap?[existing] ?? nil,
+               abs(actualFire.timeIntervalSince(alarm.fireDate)) > 1.5 {
+                // 系统里挂着的时刻与当前排班不一致，宁可撤掉重排
+                continue
+            }
+            if keptIDs.insert(existing).inserted {
+                result[alarm.id] = existing
+            }
+        }
+
+        // 2. 撤掉所有不在保留集合里的闹钟（含 plan.booked 里不再需要的 + AlarmKit 残留孤儿）
+        var idsToCancel = Set<UUID>()
+        for (key, id) in known where !desiredKeys.contains(key) || !keptIDs.contains(id) {
+            idsToCancel.insert(id)
+        }
+        var orphanCount = 0
+        if let liveIDs {
+            let trackedIDs = Set(known.values)
+            for liveID in liveIDs where !keptIDs.contains(liveID) {
+                if !trackedIDs.contains(liveID) {
+                    orphanCount += 1
+                }
+                idsToCancel.insert(liveID)
+            }
+        }
+        for id in idsToCancel where !keptIDs.contains(id) {
             await cancelRaw(id: id)
         }
 
-        // 2. 保留已有的，补排新增的
-        for alarm in desired {
-            if let existing = known[alarm.id] {
-                result[alarm.id] = existing
-                continue
-            }
+        // 3. 按时间从近到远补排新增的闹钟
+        var hitLimit = false
+        for alarm in desired where result[alarm.id] == nil {
             let id = UUID()
             do {
                 try await schedule(alarm: alarm, plan: plan, id: id)
                 result[alarm.id] = id
             } catch {
+                if #available(iOS 26.0, *),
+                   let alarmError = error as? AlarmManager.AlarmError,
+                   alarmError == .maximumLimitReached {
+                    hitLimit = true
+                    lastError = "已达到系统闹钟数量上限（已优先保留最近的 \(result.count) 个闹钟）"
+                    break
+                }
                 lastError = error.localizedDescription
             }
         }
+        if !hitLimit && !result.isEmpty {
+            lastError = nil
+        }
 
-        return result
+        return (result, orphanCount)
+    }
+
+    /// 兼容旧调用签名
+    func sync(plan: Plan) async -> [String: UUID] {
+        await performSync(plan: plan, weatherAdvance: WeatherService.shared.advanceMinutes).booked
     }
 
     func cancelAll(plan: Plan) async {
@@ -230,12 +379,16 @@ final class AlarmService: ObservableObject {
     /// 用来收拾那些已经不记得 id 的遗留闹钟 —— 换签名、换装法、数据被清空之后，
     /// 系统里仍可能挂着旧闹钟，靠 plan.booked 是抓不到它们的。
     func purgeAllSystemAlarms() async -> Int {
+        // 如果正在同步，先等当前轮次结束再清空，避免边清边排
+        if let running = activeSyncTask {
+            _ = await running.value
+        }
         var removed = 0
         if #available(iOS 26.0, *) {
             do {
                 let all = try manager.alarms
                 for alarm in all {
-                    try? await manager.cancel(id: alarm.id)
+                    await cancelRaw(id: alarm.id)
                     removed += 1
                 }
             } catch {
@@ -259,15 +412,102 @@ final class AlarmService: ObservableObject {
         return await pendingFallbackIdentifiers().count
     }
 
+    /// 只读：统计系统闹钟总数与其中未登记（孤儿）的数量
+    func systemAlarmStats(plan: Plan) async -> (total: Int, orphans: Int) {
+        let items = await systemAlarms(plan: plan)
+        let orphans = items.filter { !$0.isTracked && !$0.isTest }.count
+        return (items.count, orphans)
+    }
+
+    /// 只读：列出系统里当前挂着的所有闹钟明细，用于设置页逐条核对
+    func systemAlarms(plan: Plan) async -> [SystemAlarmSnapshot] {
+        var keyByID: [UUID: String] = [:]
+        for (key, id) in plan.booked {
+            keyByID[id] = key
+        }
+
+        if #available(iOS 26.0, *) {
+            guard let all = try? manager.alarms else { return [] }
+            return all.map { alarm in
+                let fire: Date? = {
+                    if case .fixed(let date) = alarm.schedule { return date }
+                    return nil
+                }()
+                let stateLabel: String = {
+                    switch alarm.state {
+                    case .scheduled: return "等待响铃"
+                    case .countdown: return "倒计时"
+                    case .paused: return "已暂停"
+                    case .alerting: return "响铃中"
+                    @unknown default: return "未知"
+                    }
+                }()
+                let isTest = (alarm.id == testAlarmID)
+                let key = keyByID[alarm.id]
+                let title = isTest ? "20 秒试验闹钟" : Self.describeKey(key, plan: plan)
+                return SystemAlarmSnapshot(
+                    id: alarm.id,
+                    fireDate: fire,
+                    title: title,
+                    stateLabel: stateLabel,
+                    isTracked: key != nil,
+                    isTest: isTest,
+                    key: key
+                )
+            }
+            .sorted { ($0.fireDate ?? .distantFuture) < ($1.fireDate ?? .distantFuture) }
+        }
+
+        let requests = await center.pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix(Self.notePrefix) }
+        return requests.compactMap { req in
+            let raw = String(req.identifier.dropFirst(Self.notePrefix.count))
+            guard let id = UUID(uuidString: raw) else { return nil }
+            let fire: Date? = {
+                if let cal = req.trigger as? UNCalendarNotificationTrigger { return cal.nextTriggerDate() }
+                if let interval = req.trigger as? UNTimeIntervalNotificationTrigger { return interval.nextTriggerDate() }
+                return nil
+            }()
+            let isTest = (id == testAlarmID)
+            let key = keyByID[id]
+            let title = req.content.title.isEmpty ? Self.describeKey(key, plan: plan) : req.content.title
+            return SystemAlarmSnapshot(
+                id: id,
+                fireDate: fire,
+                title: title,
+                stateLabel: "通知待触发",
+                isTracked: key != nil,
+                isTest: isTest,
+                key: key
+            )
+        }
+        .sorted { ($0.fireDate ?? .distantFuture) < ($1.fireDate ?? .distantFuture) }
+    }
+
+    private static func describeKey(_ key: String?, plan: Plan) -> String {
+        guard let key else { return "未登记的残留闹钟" }
+        let parts = key.split(separator: "|").map(String.init)
+        guard parts.count >= 2 else { return key }
+        let dateStr = parts[0]
+        let kindName = ShiftKind(rawValue: parts[1]).map { plan.shiftDef($0).name } ?? parts[1]
+        var slot = ""
+        if parts.contains("second") { slot = " · 第二闹钟" }
+        else if parts.contains("third") { slot = " · 第三闹钟" }
+        let weather = parts.last?.hasPrefix("w") == true ? " · 天气提前" : ""
+        return "\(dateStr) \(kindName)\(slot)\(weather)"
+    }
+
     // MARK: 同步 + 留痕
 
-    /// 同步一次，并顺手记下「这次新增了几个 / 排到了哪天」，供顶部提示和设置页显示。
-    /// 注意：返回的 booked 需要调用方写回 PlanStore（这里不改数据源，避免循环触发）。
+    /// 兼容旧接口：内部已走串行化
     func syncAndRecord(plan: Plan) async -> (booked: [String: UUID], added: Int, record: SyncRecord) {
         let before = Set(plan.booked.keys)
         let booked = await sync(plan: plan)
         let added = booked.keys.filter { !before.contains($0) }.count
-        let horizon = plan.upcomingAlarms(days: Self.horizonDays).last?.shiftDate
+        let horizon = plan.effectiveUpcomingAlarms(
+            days: Self.horizonDays,
+            weatherAdvance: WeatherService.shared.advanceMinutes
+        ).last?.shiftDate
         let record = SyncRecord(date: Date(), horizon: horizon, added: added, total: booked.count)
         SyncLog.save(record)
         return (booked, added, record)
@@ -275,18 +515,45 @@ final class AlarmService: ObservableObject {
 
     // MARK: 底层：查询 / 撤销（两种模式共用入口）
 
-    /// 系统里当前还挂着的闹钟 id；读取失败返回 nil（调用方按「全部有效」处理）
-    private func liveAlarmIDs() async -> Set<UUID>? {
+    /// 系统里当前还挂着的闹钟 id -> 实际触发时刻（读取失败返回 nil）
+    private func liveAlarmFireDates() async -> [UUID: Date?]? {
         if #available(iOS 26.0, *) {
-            return (try? manager.alarms).map { Set($0.map(\.id)) }
+            guard let all = try? manager.alarms else { return nil }
+            var map: [UUID: Date?] = [:]
+            for alarm in all {
+                if case .fixed(let date) = alarm.schedule {
+                    map[alarm.id] = date
+                } else {
+                    map[alarm.id] = nil
+                }
+            }
+            return map
         }
-        let ids = await pendingFallbackIdentifiers()
-        return Set(ids.compactMap { UUID(uuidString: String($0.dropFirst(Self.notePrefix.count))) })
+        let requests = await center.pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix(Self.notePrefix) }
+        var map: [UUID: Date?] = [:]
+        for req in requests {
+            let raw = String(req.identifier.dropFirst(Self.notePrefix.count))
+            guard let id = UUID(uuidString: raw) else { continue }
+            if let cal = req.trigger as? UNCalendarNotificationTrigger {
+                map[id] = cal.nextTriggerDate()
+            } else if let interval = req.trigger as? UNTimeIntervalNotificationTrigger {
+                map[id] = interval.nextTriggerDate()
+            } else {
+                map[id] = nil
+            }
+        }
+        return map
     }
 
     private func cancelRaw(id: UUID) async {
         if #available(iOS 26.0, *) {
-            try? await manager.cancel(id: id)
+            do {
+                try manager.cancel(id: id)
+            } catch {
+                // 闹钟处于 alerting / 特殊状态时 cancel 可能抛错，尝试 stop 兜底
+                try? manager.stop(id: id)
+            }
         } else {
             center.removePendingNotificationRequests(withIdentifiers: [Self.notePrefix + id.uuidString])
         }
@@ -303,10 +570,16 @@ final class AlarmService: ObservableObject {
 
     private func schedule(alarm: PlannedAlarm, plan: Plan, id: UUID) async throws {
         let def = plan.shiftDef(alarm.kind)
+        let title: String
+        if let badge = alarm.slotBadge {
+            title = "\(def.name) · \(badge)（\(CalendarX.timeLabel(alarm.minutes))）"
+        } else {
+            title = "\(def.name) \(CalendarX.timeLabel(def.startMinute)) 开始"
+        }
         try await scheduleRaw(
             id: id,
             fire: alarm.fireDate,
-            title: "\(def.name) \(CalendarX.timeLabel(def.startMinute)) 开始",
+            title: title,
             tint: Color(hex: def.colorHex)
         )
     }

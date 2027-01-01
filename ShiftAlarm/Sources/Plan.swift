@@ -60,12 +60,27 @@ struct ShiftDef: Codable, Hashable, Identifiable {
 
 /// 一个「已排进系统」的闹钟（一次性）。
 struct PlannedAlarm: Identifiable, Hashable {
-    let id: String          // "2026-11-25|morning|0730" —— 含时间，改时间就会重排
+    let id: String          // "2026-11-25|morning|07:30|default" —— 含时间，改时间就会重排
     let fireDate: Date
     let shiftDate: Date
     let kind: ShiftKind
     let minutes: Int        // 响铃时刻，便于展示
     let dayOffset: Int      // -1 表示落在前一天晚上（夜班）
+
+    /// 1 = 主闹钟，2 = 第二闹钟，3 = 第三闹钟
+    var slot: Int {
+        if id.contains("|second|") { return 2 }
+        if id.contains("|third|") { return 3 }
+        return 1
+    }
+
+    var slotBadge: String? {
+        switch slot {
+        case 2: return "第二闹钟"
+        case 3: return "第三闹钟"
+        default: return nil
+        }
+    }
 }
 
 // MARK: - 排班方案
@@ -227,6 +242,22 @@ struct Plan: Codable, Equatable {
         return CalendarX.cal.date(byAdding: .minute, value: minutes, to: base)
     }
 
+    /// 某天该班次全部启用闹钟的响铃时刻（含主闹钟与第二/第三闹钟，按时刻升序，便于单日详情展示）
+    func alarmDates(on date: Date, honorMaster: Bool = true) -> [Date] {
+        guard let primary = alarmDate(on: date, honorMaster: honorMaster) else { return [] }
+        let kind = shift(on: date)
+        let def = shiftDef(kind)
+        var dates = [primary]
+        for minute in ExtraAlarmConfig.minutes(for: kind) {
+            let dayShift = (def.startMinute < 4 * 60 && minute >= 18 * 60) ? -1 : 0
+            let base = CalendarX.addDays(CalendarX.startOfDay(date), dayShift)
+            if let fire = CalendarX.cal.date(byAdding: .minute, value: minute, to: base) {
+                dates.append(fire)
+            }
+        }
+        return dates.sorted()
+    }
+
     /// 未来 n 天要排进系统的闹钟（已排序，且都会晚于 now）
     func upcomingAlarms(from now: Date = Date(), days: Int = 30, honorMaster: Bool = true) -> [PlannedAlarm] {
         if honorMaster { guard masterOn else { return [] } }
@@ -236,29 +267,39 @@ struct Plan: Codable, Equatable {
         // 从昨天开始扫，避免漏掉「今晚 23:15 响、对应明天夜班」这类跨天闹钟
         for offset in -1...days {
             let date = CalendarX.addDays(today, offset)
-            guard let fire = alarmDate(on: date, honorMaster: honorMaster), fire > now else { continue }
+            // 先判断这一天是否需要响铃（未休、未请假/调休、未单日关闭）；
+            // 注意：即使主闹钟刚过点，当天尚未到点的第二/第三闹钟仍要保留，不能整天跳过。
+            guard let fire = alarmDate(on: date, honorMaster: honorMaster) else { continue }
             let kind = shift(on: date)
             let def = shiftDef(kind)
-            let minutes = CalendarX.minuteOfDay(fire)
-            let dayOffset = CalendarX.daysBetween(date, fire)
-            let key = "\(CalendarX.isoKey(date))|\(kind.rawValue)|\(CalendarX.timeLabel(minutes))|\(SoundConfig.currentID)"
-            result.append(PlannedAlarm(id: key, fireDate: fire, shiftDate: date,
-                                       kind: kind, minutes: minutes, dayOffset: dayOffset))
 
-            // 该班次的「第二个闹钟」——支持出门 / 午休双闹钟；夜班晚上时刻落在前一天
-            if let second = SecondAlarmConfig.minute(for: kind) {
-                let dayShift2 = (def.startMinute < 4 * 60 && second >= 18 * 60) ? -1 : 0
-                let base = CalendarX.addDays(CalendarX.startOfDay(date), dayShift2)
-                if let fire2 = CalendarX.cal.date(byAdding: .minute, value: second, to: base),
-                   fire2 > now {
-                    let key2 = "\(CalendarX.isoKey(date))|\(kind.rawValue)|second|\(CalendarX.timeLabel(second))|\(SoundConfig.currentID)"
-                    result.append(PlannedAlarm(id: key2, fireDate: fire2, shiftDate: date,
-                                               kind: kind, minutes: second, dayOffset: dayShift2))
+            if fire > now {
+                let minutes = CalendarX.minuteOfDay(fire)
+                let dayOffset = CalendarX.daysBetween(date, fire)
+                let key = "\(CalendarX.isoKey(date))|\(kind.rawValue)|\(CalendarX.timeLabel(minutes))|\(SoundConfig.currentID)"
+                result.append(PlannedAlarm(id: key, fireDate: fire, shiftDate: date,
+                                           kind: kind, minutes: minutes, dayOffset: dayOffset))
+            }
+
+            // 该班次的「第二 / 第三闹钟」——支持起床、出门、午休最多 3 个闹钟；夜班晚上时刻落在前一天
+            let extras: [(tag: String, minute: Int?)] = [
+                ("second", SecondAlarmConfig.minute(for: kind)),
+                ("third", ThirdAlarmConfig.minute(for: kind))
+            ]
+            for extra in extras {
+                guard let minute = extra.minute else { continue }
+                let dayShift = (def.startMinute < 4 * 60 && minute >= 18 * 60) ? -1 : 0
+                let base = CalendarX.addDays(CalendarX.startOfDay(date), dayShift)
+                if let fireExtra = CalendarX.cal.date(byAdding: .minute, value: minute, to: base),
+                   fireExtra > now {
+                    let keyExtra = "\(CalendarX.isoKey(date))|\(kind.rawValue)|\(extra.tag)|\(CalendarX.timeLabel(minute))|\(SoundConfig.currentID)"
+                    result.append(PlannedAlarm(id: keyExtra, fireDate: fireExtra, shiftDate: date,
+                                               kind: kind, minutes: minute, dayOffset: dayShift))
                 }
             }
         }
 
-        return Array(result.sorted { $0.fireDate < $1.fireDate }.prefix(days * 2))
+        return Array(result.sorted { $0.fireDate < $1.fireDate }.prefix(days * 3))
     }
 
     /// 带天气提前量的未来闹钟（明日雨雪/大风/结冰提前 weatherAdvance 分钟），
@@ -295,14 +336,16 @@ struct Plan: Codable, Equatable {
         let off = alarmOff.keys.sorted().map { "\($0)=\(alarmOff[$0]!)" }.joined(separator: ",")
         let second = SecondAlarmConfig.all.keys.sorted()
             .map { "\($0)=\(SecondAlarmConfig.all[$0]!)" }.joined(separator: ",")
-        return "\(p)#\(anchor.timeIntervalSince1970)#\(crews)#\(myCrew)#\(s)#\(o)#\(off)#\(masterOn)#\(second)#\(SoundConfig.currentID)#\(DayMarks.signature)"
+        let third = ThirdAlarmConfig.all.keys.sorted()
+            .map { "\($0)=\(ThirdAlarmConfig.all[$0]!)" }.joined(separator: ",")
+        return "\(p)#\(anchor.timeIntervalSince1970)#\(crews)#\(myCrew)#\(s)#\(o)#\(off)#\(masterOn)#\(second)#\(third)#\(SoundConfig.currentID)#\(DayMarks.signature)"
     }
 }
 
-// MARK: - 第二闹钟配置
+// MARK: - 第二 / 第三闹钟配置
 
-/// 某些班次中途还有一次要起床的时刻（学班午休结束、饭后继续）。存在 UserDefaults 里，
-/// 不塞进 Plan，避免旧数据解码失败。
+/// 某些班次需要多设几个闹钟（起床、出门、午休结束）。独立存在 UserDefaults 里，
+/// 不塞进 Plan，避免旧数据解码失败。每个班次最多 3 个闹钟（主闹钟 + 第二 + 第三）。
 enum SecondAlarmConfig {
     private static let key = "shiftAlarm.secondAlarms"
 
@@ -326,6 +369,55 @@ enum SecondAlarmConfig {
         }
         UserDefaults.standard.set(map, forKey: key)
     }
+
+    static func replaceAll(_ map: [String: Int]) {
+        UserDefaults.standard.set(map, forKey: key)
+    }
+}
+
+enum ThirdAlarmConfig {
+    private static let key = "shiftAlarm.thirdAlarms"
+
+    static var all: [String: Int] {
+        let raw = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        var out: [String: Int] = [:]
+        for (k, v) in raw {
+            if let value = v as? Int { out[k] = value }
+        }
+        return out
+    }
+
+    static func minute(for kind: ShiftKind) -> Int? { all[kind.rawValue] }
+
+    static func set(_ minute: Int?, for kind: ShiftKind) {
+        var map = all
+        if let minute {
+            map[kind.rawValue] = minute
+        } else {
+            map.removeValue(forKey: kind.rawValue)
+        }
+        UserDefaults.standard.set(map, forKey: key)
+    }
+
+    static func replaceAll(_ map: [String: Int]) {
+        UserDefaults.standard.set(map, forKey: key)
+    }
+}
+
+enum ExtraAlarmConfig {
+    static func minutes(for kind: ShiftKind) -> [Int] {
+        [SecondAlarmConfig.minute(for: kind), ThirdAlarmConfig.minute(for: kind)].compactMap { $0 }
+    }
+}
+
+/// 通知 SwiftUI 与 RootView：第二 / 第三闹钟配置变化时立刻刷新界面并触发串行同步
+@MainActor
+final class ExtraAlarmStore: ObservableObject {
+    static let shared = ExtraAlarmStore()
+    @Published private(set) var version = 0
+    private init() {}
+
+    func touch() { version += 1 }
 }
 
 // MARK: - 预设

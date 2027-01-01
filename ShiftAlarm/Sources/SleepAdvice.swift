@@ -5,10 +5,10 @@ import UserNotifications
 /// 睡眠建议：以「下一个上班闹钟」为唯一数据源倒推入睡时间（睡满 7 小时），
 /// 和闹钟页、通知用的是同一份 upcomingAlarms，不会再出现「明天是中班却说休息」。
 enum SleepAdvice {
-    /// 下一个上班班次的闹钟（排除学习班第二闹钟）
+    /// 下一个上班班次的主闹钟（排除第二 / 第三闹钟）
     static func nextAlarm(plan: Plan, now: Date = Date()) -> PlannedAlarm? {
         plan.upcomingAlarms(from: now, days: 3)
-            .first { !$0.id.contains("|second|") }
+            .first { $0.slot == 1 }
     }
 
     /// 建议入睡时刻 = 下一个上班闹钟 − 7 小时；没有闹钟时返回 nil

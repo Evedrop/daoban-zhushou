@@ -20,6 +20,7 @@ struct CrewsTab: View {
     @State private var swapShift: ShiftKind = .morning
     @State private var coRestTarget: Int = -1   // -1 = 周末双休；>=0 = 其他班组
     @State private var swapDraft: SwapDraft?
+    @State private var pendingCrew: Int?
 
     private var plan: Plan { store.plan }
     private var days: [Date] { (0..<7).map { CalendarX.addDays(weekStart, $0) } }
@@ -118,6 +119,23 @@ struct CrewsTab: View {
         }
         .sheet(item: $swapDraft) { draft in
             AddSwapSheet(draft: draft)
+        }
+        .alert(
+            "切换到「\(pendingCrew.map { plan.crewName($0) } ?? "")」？",
+            isPresented: Binding(
+                get: { pendingCrew != nil },
+                set: { if !$0 { pendingCrew = nil } }
+            )
+        ) {
+            Button("取消", role: .cancel) { pendingCrew = nil }
+            Button("确认切换") {
+                if let crew = pendingCrew {
+                    store.plan.myCrew = crew
+                }
+                pendingCrew = nil
+            }
+        } message: {
+            Text("切换后，班表和未来 30 天的闹钟都会改按这个班组重新排。")
         }
     }
 
@@ -596,8 +614,9 @@ struct CrewsTab: View {
                 let isMine = crew == plan.myCrew
                 HStack(spacing: 3) {
                     Button {
+                        guard crew != plan.myCrew else { return }
                         Haptics.selection()
-                        store.plan.myCrew = crew
+                        pendingCrew = crew
                     } label: {
                         Text(plan.crewName(crew))
                             .font(.app(12.5, weight: isMine ? .bold : .semibold))

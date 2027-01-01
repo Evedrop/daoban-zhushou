@@ -27,6 +27,7 @@ struct RootView: View {
     @ObservedObject private var service = AlarmService.shared
     @ObservedObject private var weather = WeatherService.shared
     @ObservedObject private var marks = DayMarksStore.shared
+    @ObservedObject private var extraAlarms = ExtraAlarmStore.shared
     @AppStorage(AppFont.storageKey) private var fontScaleRaw = FontScaleChoice.standard.rawValue
     @AppStorage("shiftAlarm.didOnboard") private var didOnboard = false
     @State private var showOnboarding = false
@@ -76,33 +77,44 @@ struct RootView: View {
             glassTabBar
         }
         .environment(\.appFontScale, FontScaleChoice(rawValue: fontScaleRaw)?.factor ?? 1.0)
-        .fullScreenCover(isPresented: $showOnboarding) {
+        .fullScreenCover(isPresented: $showOnboarding, onDismiss: {
+            Task { await ensureAlarmsReady(checkAuth: true, announce: .always) }
+        }) {
             OnboardingView()
                 .environmentObject(store)
         }
         .task {
-            if !didOnboard && UserDefaults.standard.data(forKey: "shiftAlarm.plan.v2") == nil {
-                showOnboarding = true
-            }
             WeatherService.shared.refresh()
+            if !didOnboard && UserDefaults.standard.data(forKey: "shiftAlarm.plan.v2") == nil {
+                // 等引导页选完模板和班组再排闹钟，避免未选前就把默认排班写进系统
+                showOnboarding = true
+                return
+            }
             await ensureAlarmsReady(checkAuth: true, announce: .always)
         }
         // 只监听影响排班的字段，避免「写回 booked」再次触发同步
         .onChange(of: store.plan.signature) { _, _ in
+            guard !showOnboarding else { return }
             Task { await syncAlarms(announce: .silent) }
         }
         // 回到前台：顺手补排，只有真排了新闹钟才提示
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+            guard phase == .active, !showOnboarding else { return }
             WeatherService.shared.refresh()
             LiveActivityManager.shared.sync(plan: store.plan)
             Task { await ensureAlarmsReady(checkAuth: true, announce: .onlyChanges) }
         }
         // 天气预警结果变了（0 ↔ 10 分钟）→ 重新排一次闹钟
         .onChange(of: weather.advanceMinutes) { _, _ in
+            guard !showOnboarding else { return }
             Task { await syncAlarms(announce: .silent) }
         }
         .onChange(of: marks.version) { _, _ in
+            guard !showOnboarding else { return }
+            Task { await syncAlarms(announce: .silent) }
+        }
+        .onChange(of: extraAlarms.version) { _, _ in
+            guard !showOnboarding else { return }
             Task { await syncAlarms(announce: .silent) }
         }
         .onAppear {
@@ -225,23 +237,23 @@ struct RootView: View {
     }
 
     private func syncAlarms(announce: SyncAnnounce) async {
-        let result = await service.syncAndRecord(plan: store.plan)
-        if result.booked != store.plan.booked {
-            store.plan.booked = result.booked
-        }
+        let outcome = await service.syncStore(store, record: true)
 
         await SleepReminder.shared.reschedule(plan: store.plan)
         WidgetBridge.update(plan: store.plan, weatherAdvance: WeatherService.shared.advanceMinutes)
 
-        let horizon = result.record.horizon.map { CalendarX.md($0) } ?? "—"
+        let horizon = outcome.record.horizon.map { CalendarX.md($0) } ?? "—"
+        let orphanSuffix = outcome.removedOrphans > 0 ? "（已清理 \(outcome.removedOrphans) 个残留）" : ""
         switch announce {
         case .always:
-            showToast(result.added > 0
-                      ? "已自动补排 \(result.added) 个 · 排到 \(horizon)"
-                      : "闹钟已是最新 · 排到 \(horizon)（共 \(result.record.total) 个）")
+            showToast(outcome.added > 0
+                      ? "已自动补排 \(outcome.added) 个 · 排到 \(horizon)\(orphanSuffix)"
+                      : "闹钟已是最新 · 排到 \(horizon)（共 \(outcome.record.total) 个）\(orphanSuffix)")
         case .onlyChanges:
-            if result.added > 0 {
-                showToast("已补齐 \(result.added) 个闹钟 · 排到 \(horizon)")
+            if outcome.added > 0 {
+                showToast("已补齐 \(outcome.added) 个闹钟 · 排到 \(horizon)\(orphanSuffix)")
+            } else if outcome.removedOrphans > 0 {
+                showToast("已自动清理 \(outcome.removedOrphans) 个残留系统闹钟")
             }
         case .silent:
             break

@@ -14,6 +14,7 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var confirmPurge = false
     @State private var systemAlarmCount = 0
+    @State private var orphanAlarmCount = 0
 
     // 备份 / 迁移
     @State private var backupURL: URL?
@@ -44,21 +45,31 @@ struct SettingsView: View {
                         Text(authText)
                             .foregroundStyle(.secondary)
                     }
-                    HStack {
-                        Text("系统里挂着")
-                        Spacer()
-                        Text("\(systemAlarmCount) 个闹钟")
-                            .foregroundStyle(.secondary)
+                    NavigationLink {
+                        SystemAlarmsDetailView()
+                            .environmentObject(store)
+                    } label: {
+                        HStack {
+                            Text("系统里挂着")
+                            Spacer()
+                            if orphanAlarmCount > 0 {
+                                Text("\(systemAlarmCount) 个（含 \(orphanAlarmCount) 个残留）")
+                                    .foregroundStyle(.orange)
+                            } else {
+                                Text("\(systemAlarmCount) 个闹钟")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
                     Button {
                         Task {
-                            let result = await service.syncAndRecord(plan: store.plan)
-                            store.plan.booked = result.booked
+                            let outcome = await service.syncStore(store, record: true)
                             backupURL = PlanTransfer.writeTempFile(plan: store.plan)
                             WidgetBridge.update(plan: store.plan, weatherAdvance: WeatherService.shared.advanceMinutes)
-                            systemAlarmCount = await service.systemAlarmCount()
-                            let horizon = result.record.horizon.map { CalendarX.md($0) } ?? "—"
-                            announce("已重新排闹钟：新增 \(result.added) 个，共 \(result.record.total) 个，排到 \(horizon)。")
+                            await reloadAlarmStats()
+                            let horizon = outcome.record.horizon.map { CalendarX.md($0) } ?? "—"
+                            let extra = outcome.removedOrphans > 0 ? "，已清理 \(outcome.removedOrphans) 个残留闹钟" : ""
+                            announce("已重新排闹钟：新增 \(outcome.added) 个，共 \(outcome.record.total) 个，排到 \(horizon)\(extra)。")
                         }
                     } label: {
                         Label("立即重新排闹钟", systemImage: "arrow.clockwise")
@@ -178,7 +189,7 @@ struct SettingsView: View {
                     }
                     Button {
                         do {
-                            apply(try PlanTransfer.planFromPasteboard(), source: "剪贴板")
+                            apply(try PlanTransfer.payloadFromPasteboard(), source: "剪贴板")
                         } catch {
                             announce("导入失败：\(error.localizedDescription)")
                         }
@@ -201,10 +212,11 @@ struct SettingsView: View {
                 await calendar.prepare()
                 await watch.reschedule()
                 watch.reloadPendingDates()
-                systemAlarmCount = await service.systemAlarmCount()
+                await reloadAlarmStats()
             }
             .onChange(of: store.plan.signature) { _, _ in
                 backupURL = PlanTransfer.writeTempFile(plan: store.plan)
+                Task { await reloadAlarmStats() }
             }
             .fileImporter(
                 isPresented: $showImporter,
@@ -217,8 +229,8 @@ struct SettingsView: View {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     do {
-                        let payload = try Data(contentsOf: url)
-                        apply(try PlanTransfer.plan(from: payload), source: url.lastPathComponent)
+                        let raw = try Data(contentsOf: url)
+                        apply(try PlanTransfer.payload(from: raw), source: url.lastPathComponent)
                     } catch {
                         announce("导入失败：\(error.localizedDescription)")
                     }
@@ -233,9 +245,16 @@ struct SettingsView: View {
             }
             .alert("恢复默认设置？", isPresented: $confirmReset) {
                 Button("取消", role: .cancel) {}
-                Button("恢复", role: .destructive) { store.resetAll() }
+                Button("恢复", role: .destructive) {
+                    Task {
+                        _ = await service.purgeAllSystemAlarms()
+                        store.resetAll()
+                        await service.syncStore(store, record: true)
+                        await reloadAlarmStats()
+                    }
+                }
             } message: {
-                Text("会清掉自定义规律、班组名称和手动改班。")
+                Text("会清掉自定义规律、班组名称和手动改班，并撤销原有系统闹钟。")
             }
             .alert("清除所有系统闹钟？", isPresented: $confirmPurge) {
                 Button("取消", role: .cancel) {}
@@ -243,7 +262,7 @@ struct SettingsView: View {
                     Task {
                         let removed = await service.purgeAllSystemAlarms()
                         store.clearBooked()
-                        systemAlarmCount = await service.systemAlarmCount()
+                        await reloadAlarmStats()
                         announce("已清除 \(removed) 个系统闹钟。排班数据没动，下次重排或重开 App 会按排班重新排。")
                     }
                 }
@@ -260,12 +279,31 @@ struct SettingsView: View {
 
     // MARK: 备份
 
-    private func apply(_ imported: Plan, source: String) {
-        let name = imported.patternName
-        let crew = imported.crewName(imported.myCrew)
-        store.importPlan(imported)
+    private func reloadAlarmStats() async {
+        let stats = await service.systemAlarmStats(plan: store.plan)
+        systemAlarmCount = stats.total
+        orphanAlarmCount = stats.orphans
+    }
+
+    private func apply(_ imported: PlanTransfer.ImportedPayload, source: String) {
+        let name = imported.plan.patternName
+        let crew = imported.plan.crewName(imported.plan.myCrew)
+        if let second = imported.secondAlarms {
+            SecondAlarmConfig.replaceAll(second)
+        }
+        if let third = imported.thirdAlarms {
+            ThirdAlarmConfig.replaceAll(third)
+        }
+        if imported.secondAlarms != nil || imported.thirdAlarms != nil {
+            ExtraAlarmStore.shared.touch()
+        }
+        store.importPlan(imported.plan)
         backupURL = PlanTransfer.writeTempFile(plan: store.plan)
-        announce("已从\(source)导入：\(name) · \(crew)。本机闹钟会按新排班重新排一遍。")
+        Task {
+            await service.syncStore(store, record: true)
+            await reloadAlarmStats()
+        }
+        announce("已从\(source)导入：\(name) · \(crew)。旧系统闹钟会自动撤销并按新排班重新排一遍。")
     }
 
     private func announce(_ message: String) {
@@ -349,5 +387,125 @@ struct SettingsView: View {
         case .denied: return "已拒绝"
         case .unknown: return "未授权"
         }
+    }
+}
+
+// MARK: - 系统里当前挂着的闹钟明细（核对是否有孤儿/残留闹钟）
+
+private struct SystemAlarmsDetailView: View {
+    @EnvironmentObject private var store: PlanStore
+    @ObservedObject private var service = AlarmService.shared
+
+    @State private var items: [SystemAlarmSnapshot] = []
+    @State private var isLoading = true
+    @State private var statusMessage: String?
+
+    private static let dateTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 E HH:mm"
+        return f
+    }()
+
+    private var orphanCount: Int {
+        items.filter { !$0.isTracked && !$0.isTest }.count
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    Text("系统闹钟总数")
+                    Spacer()
+                    Text("\(items.count) 个")
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text("当前排班已登记")
+                    Spacer()
+                    Text("\(store.plan.booked.count) 个")
+                        .foregroundStyle(.secondary)
+                }
+                if orphanCount > 0 {
+                    HStack {
+                        Text("未登记的残留闹钟")
+                        Spacer()
+                        Text("\(orphanCount) 个")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Button {
+                    Task {
+                        let outcome = await service.syncStore(store, record: true)
+                        await reload()
+                        statusMessage = outcome.removedOrphans > 0
+                            ? "已对齐并清理 \(outcome.removedOrphans) 个残留闹钟，现共 \(items.count) 个。"
+                            : "已与当前排班对齐，现共 \(items.count) 个。"
+                    }
+                } label: {
+                    Label("重新对齐并清理残留", systemImage: "arrow.triangle.2.circlepath")
+                }
+                if let statusMessage {
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("这里直接从 iOS 系统读取本 App 名下真实挂着的闹钟。标记为「残留」的闹钟会在同步时自动撤销。")
+            }
+
+            Section("明细（按响铃时间排序）") {
+                if isLoading {
+                    ProgressView()
+                } else if items.isEmpty {
+                    Text("系统里当前没有挂着任何闹钟")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(items) { item in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.fireDate.map { Self.dateTimeFormatter.string(from: $0) } ?? "未指定时刻")
+                                    .font(.app(14, weight: .semibold))
+                                    .monospacedDigit()
+                                Text(item.title)
+                                    .font(.app(12.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if item.isTest {
+                                badge("测试", color: .blue)
+                            } else if !item.isTracked {
+                                badge("残留", color: .orange)
+                            } else {
+                                Text(item.stateLabel)
+                                    .font(.app(11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .navigationTitle("系统闹钟明细")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await reload() }
+        .refreshable { await reload() }
+    }
+
+    private func reload() async {
+        isLoading = true
+        items = await service.systemAlarms(plan: store.plan)
+        isLoading = false
+    }
+
+    private func badge(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.app(11, weight: .bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(color.opacity(0.15)))
     }
 }

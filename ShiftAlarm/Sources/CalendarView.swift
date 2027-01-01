@@ -13,6 +13,7 @@ struct CalendarTab: View {
     @ObservedObject private var service = AlarmService.shared
     @ObservedObject private var marks = DayMarksStore.shared
     @ObservedObject private var weather = WeatherService.shared
+    @ObservedObject private var extraAlarms = ExtraAlarmStore.shared
     @State private var month = CalendarX.startOfMonth(Date())
     @State private var route: SheetRoute?
     @State private var shareItem: ShareImageItem?
@@ -38,7 +39,8 @@ struct CalendarTab: View {
     private var today: Date { CalendarX.startOfDay(Date()) }
 
     private var nextAlarm: PlannedAlarm? {
-        plan.effectiveUpcomingAlarms(from: Date(), days: 30, honorMaster: false, weatherAdvance: weather.advanceMinutes).first
+        _ = extraAlarms.version
+        return plan.effectiveUpcomingAlarms(from: Date(), days: 30, honorMaster: false, weatherAdvance: weather.advanceMinutes).first
     }
 
     private var authText: String {
